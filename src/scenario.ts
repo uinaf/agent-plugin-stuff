@@ -173,6 +173,7 @@ function resolveInstall(skillDir: string, install: Criteria["install"]): Array<s
   const skillsRoot = path.dirname(skillDir);
   const self = path.basename(skillDir);
 
+  // SAFETY: alternatives must be real directories; a symlink could alias the skill under test or escape the root.
   const invocable = (name: string): boolean => {
     const dir = path.join(skillsRoot, name);
     const md = path.join(dir, "SKILL.md");
@@ -329,6 +330,7 @@ export function linkedSiblings(skillDir: string): Array<string> {
           continue;
         }
 
+        // SAFETY: a symlinked sibling must not pull in a tree from outside the root or alias the skill itself.
         const real = fs.realpathSync(path.join(skillsRoot, name));
 
         if (path.dirname(real) !== realRoot || real === realSelf) {
@@ -382,6 +384,7 @@ export function materialize(
 
   const seen = new Set<string>();
 
+  // SAFETY: fixtures stay below workdir and outside .claude/ and .agents/, or they could inject harness settings.
   const planned = s.files.map((f) => {
     const dest = path.resolve(workdir, f.name);
     const rel = path.relative(workdir, dest);
@@ -438,6 +441,7 @@ export function materialize(
             return false;
           }
 
+          // SAFETY: cpSync preserves links, which would bypass the eval exclusion and write through to the source.
           if (fs.lstatSync(src).isSymbolicLink()) {
             throw new Error(`skill contains a symbolic link: ${src}`);
           }
@@ -510,6 +514,7 @@ function agentProvider(
         working_dir: workdir,
         skip_git_repo_check: true,
         enable_streaming: true,
+        // SAFETY: inside the isolated image the container is the sandbox; Codex's own sandbox cannot start there.
         sandbox_mode: isIsolated() ? "danger-full-access" : "workspace-write",
         network_access_enabled: true,
         web_search_enabled: true,
@@ -786,6 +791,7 @@ export function generateRun(
 
   const config = buildConfig(s, trials, opts, paths);
   const configPath = path.join(runDir, "promptfooconfig.json");
+  // SAFETY: the config carries the grading criteria; the agent must never read it.
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { mode: 0o600 });
 
   if (isIsolated()) {
