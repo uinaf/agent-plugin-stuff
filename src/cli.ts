@@ -88,6 +88,7 @@ export function resolveRoot(flags: Map<string, string | true>): string {
   return path.resolve((flags.get("--root") as string | undefined) ?? process.cwd());
 }
 
+// SAFETY: scratch workdirs live outside the repo; inside it an agent under test could read the skill's evals.
 export function stateDirs(
   root: string,
   uid: number | undefined = process.getuid?.(),
@@ -252,6 +253,7 @@ function ensureEvalPackages(opts: RunOptions): void {
   process.exit(2);
 }
 
+// SAFETY: never `npx promptfoo`; with the peer absent, npx would fetch an unpinned promptfoo from the registry.
 function promptfooEntry(): string {
   const dir = resolvePackageDir("promptfoo");
 
@@ -301,6 +303,8 @@ interface Component {
 }
 
 const GRADED_REASONS = new Set([0, 1]);
+
+// SAFETY: an errored trial stays an ERROR (exit 2); scoring it 0 would masquerade as a judge's verdict.
 const ERRORED_REASON = 2;
 
 export function classifyResult(raw: unknown, expectedTrials?: number): Verdict {
@@ -478,6 +482,7 @@ function attemptPath(resultPath: string): string {
   return `${resultPath}.attempt`;
 }
 
+// SAFETY: refuse a symlinked or foreign-owned scratch root, so another user cannot redirect run-dir deletes.
 export function ensurePrivateDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const st = fs.lstatSync(dir);
@@ -514,6 +519,7 @@ function runScenario(scenarioDir: string, opts: RunOptions, root: string): RunOu
   };
 
   fs.writeFileSync(attemptPath(resultPath), JSON.stringify(identity) + "\n");
+  // SAFETY: never let a stale result masquerade as this run's outcome.
   fs.rmSync(resultPath, { force: true });
   fs.rmSync(metaPath(resultPath), { force: true });
   const sha = gitHead(root);
