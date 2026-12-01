@@ -1,5 +1,12 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "platformAutomerge": true,
-  "extends": ["github>uinaf/.github:renovate-config"]
+  "extends": ["github>uinaf/.github:renovate-config"],
+  "packageRules": [
+    {
+      "matchDepTypes": ["pnpm-workspace.overrides", "pnpm.overrides", "overrides"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
+  ]
 }
