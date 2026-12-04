@@ -32,7 +32,6 @@ and are not part of the gate.
 
 Use Conventional Commits; the subject picks the next version through
 semantic-release's commit analyzer ([`.releaserc.json`](.releaserc.json)).
-Fill in the pull request template.
 
 ## Releasing
 

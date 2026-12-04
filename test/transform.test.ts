@@ -47,3 +47,26 @@ test("graded output skips tool caches the agent's commands create", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("graded output skips .agents skill install root", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-transform-"));
+
+  try {
+    const workdir = path.join(dir, "workdir");
+    fs.mkdirSync(path.join(workdir, ".agents", "skills", "demo"), { recursive: true });
+    fs.writeFileSync(
+      path.join(workdir, ".agents", "skills", "demo", "SKILL.md"),
+      "INSTALLED-SKILL-CONTENT",
+    );
+    fs.writeFileSync(path.join(workdir, "deliverable.txt"), "RESULT");
+    const manifest = path.join(dir, "manifest.json");
+    fs.writeFileSync(manifest, "{}");
+
+    const output = transform("done", { vars: { workdir, manifest } });
+    assert.match(output, /OUTPUT FILE: deliverable.txt/);
+    assert.match(output, /RESULT/);
+    assert.doesNotMatch(output, /\.agents|INSTALLED-SKILL-CONTENT/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

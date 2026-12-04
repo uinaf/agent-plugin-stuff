@@ -13,6 +13,9 @@ function run(command: string, args: Array<string>, cwd: string, env = process.en
 }
 
 test("packed CLI installs without eval peers, lints, and names missing peers", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  assert.equal(pkg.dependencies, undefined);
+
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-consumer-"));
 
   try {

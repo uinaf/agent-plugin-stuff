@@ -29,6 +29,7 @@ function capped(rel: string, text: string): string {
 }
 
 export const SKIPPED_DIRS = new Set([
+  ".agents",
   ".claude",
   ".grok",
   "node_modules",
