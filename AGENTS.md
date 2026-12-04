@@ -10,22 +10,15 @@ and the docs map.
   subcommand resolves one root: `--root`, else the cwd.
 - `lint` has no dependencies, no network, and no model auth. Consumer CI runs
   it, including installs with `--ignore-scripts`.
-- The package has zero regular `dependencies`. promptfoo and the provider SDKs
-  are optional `peerDependencies`, so a lint-only consumer stays small. `run`
-  and `sweep` preflight the peers they need and exit 2 with the install
-  command. promptfoo runs from its resolved install path; `npx` would fetch an
-  unpinned copy.
-- Modules that `dist/cli.js` loads by `file://` URL from beside itself
-  (`selfExt` in `src/cli.ts`) each need their own `pack.entry` in
-  `vite.config.ts`, with `unbundle` on.
-- `pack.fixedExtension` stays `false`: the default `.mjs` output would move the
-  `bin` target.
+- promptfoo and the provider SDKs are optional `peerDependencies`, so a
+  lint-only consumer stays small. `run` and `sweep` preflight the peers they
+  need and exit 2 with the install command. promptfoo runs from its resolved
+  install path; `npx` would fetch an unpinned copy.
 - Scratch workdirs stay in the system temp dir, outside the root, so the agent
   cannot read the skill's source, its evals, or the repo's agent guidance.
 - `test/fixtures/` is lint input, and one tree is deliberately broken. Keep
   Vitest, Oxlint, and Oxfmt off it; formatting it would change what lint is
   asserted to reject.
-- `src/cli.ts` prints `docs/usage.md#isolated-runs`; keep that anchor.
 - Every push to `main` publishes to npm. Read
   [Releasing](CONTRIBUTING.md#releasing) before touching `release.yml`, the
   `release` environment, tags, or a failed release.

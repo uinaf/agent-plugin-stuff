@@ -1204,3 +1204,8 @@ test("cli: unknown subcommands and stray lint arguments exit 1", () => {
   assert.equal(runCli(["lint", "a", "b"]).rc, 1);
   assert.equal(runCli(["lint", "--bogus"]).rc, 1);
 });
+
+test("docs/usage.md defines the isolated-runs heading referenced by host-run warnings", () => {
+  const usage = fs.readFileSync(path.join(here, "..", "docs", "usage.md"), "utf8");
+  assert.match(usage, /^### Isolated runs$/m);
+});
