@@ -58,7 +58,7 @@ guidance, and any file by absolute path, so `run` and `sweep` warn.
 ```sh
 docker build -t skillcheck:<version> --build-arg SKILLCHECK_VERSION=<version> container
 docker run --rm --env-file <owner-only env file> \
-  -v "$PWD:/srv/work:ro" -v "$PWD/.skillcheck:/srv/work/.skillcheck" \
+  -v "$PWD:/srv/work:ro" -v "$PWD/.agent-plugin-stuff:/srv/work/.agent-plugin-stuff" \
   -v <codex config.toml>:/etc/skillcheck/codex/config.toml:ro \
   skillcheck:<version> run --root /srv/work skills/<skill>/evals/<scenario> --trials 3
 ```
@@ -141,8 +141,8 @@ anything failed, else 0.
 skillcheck summarize [--allow-mixed]
 ```
 
-Reduces `<root>/.skillcheck/results/*.json` into
-`<root>/.skillcheck/scorecards/<UTC-date>.json`, one entry per scenario with
+Reduces `<root>/.agent-plugin-stuff/results/*.json` into
+`<root>/.agent-plugin-stuff/scorecards/<UTC-date>.json`, one entry per scenario with
 the [trial aggregate](#trials), run configuration, mean latency, and summed
 tokens. It prints one row per skill and harness, then each noisy scenario.
 
@@ -185,9 +185,9 @@ A result with no sidecar reduces as `unattested`.
 
 ## State
 
-`<root>/.skillcheck/results/` is disposable; gitignore it.
-`<root>/.skillcheck/scorecards/` is the history to keep. In the isolated image
-`.skillcheck/` is a separate writable mount, so a separate evals repository can
+`<root>/.agent-plugin-stuff/results/` is disposable; gitignore it.
+`<root>/.agent-plugin-stuff/scorecards/` is the history to keep. In the isolated image
+`.agent-plugin-stuff/` is a separate writable mount, so a separate evals repository can
 pin the skill repository to a commit and keep the scorecards.
 
 ## Auth

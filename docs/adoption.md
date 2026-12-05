@@ -39,13 +39,13 @@ Install the peers next to skillcheck, then sweep and summarize:
 ```sh
 pnpm add -D promptfoo @anthropic-ai/claude-agent-sdk @openai/codex-sdk
 skillcheck sweep            # resumes: only scenarios without results
-skillcheck summarize        # writes .skillcheck/scorecards/<UTC-date>.json
+skillcheck summarize        # writes .agent-plugin-stuff/scorecards/<UTC-date>.json
 ```
 
-Keep `.skillcheck/scorecards/`, committed here or in a separate evals
+Keep `.agent-plugin-stuff/scorecards/`, committed here or in a separate evals
 repository ([isolated runs](usage.md#isolated-runs)), and gitignore the
 results:
 
 ```gitignore
-.skillcheck/results/
+.agent-plugin-stuff/results/
 ```

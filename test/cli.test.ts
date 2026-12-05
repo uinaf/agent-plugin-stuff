@@ -67,8 +67,8 @@ test("resolveRoot: defaults to cwd, --root overrides and is absolutized", () => 
 
 test("stateDirs: results stay in the root, scratch lives outside it", () => {
   const d = stateDirs("/tmp/repo");
-  assert.equal(d.results, "/tmp/repo/.skillcheck/results");
-  assert.equal(d.scorecards, "/tmp/repo/.skillcheck/scorecards");
+  assert.equal(d.results, "/tmp/repo/.agent-plugin-stuff/results");
+  assert.equal(d.scorecards, "/tmp/repo/.agent-plugin-stuff/scorecards");
   const tmp = fs.realpathSync(os.tmpdir());
   assert.equal(path.dirname(d.scratch), tmp);
   assert.equal(path.relative("/tmp/repo", d.scratch).startsWith(".."), true);
@@ -512,7 +512,7 @@ test("run and sweep reject --max-turns for harnesses without a turn limit", () =
       assert.match(result.stderr, /--max-turns is only supported with --harness claude/);
     }
 
-    assert.equal(fs.existsSync(path.join(root, ".skillcheck")), false);
+    assert.equal(fs.existsSync(path.join(root, ".agent-plugin-stuff")), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

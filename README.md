@@ -41,7 +41,7 @@ the current directory.
 <root>/skills/<skill>/SKILL.md                       linted
 <root>/skills/<skill>/evals/<scenario>/task.md       the problem + input files
 <root>/skills/<skill>/evals/<scenario>/criteria.json the weighted checklist
-<root>/.skillcheck/                                  results, scorecards
+<root>/.agent-plugin-stuff/                                  results, scorecards
 ```
 
 `cli/*/skills/<skill>/` is scanned too, for repos that keep a skill next to the
