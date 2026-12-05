@@ -1,6 +1,6 @@
 node_modules/
 dist/
-.skillcheck/
+.agent-plugin-stuff/
 .vite-hooks/_/
 *.tsbuildinfo
 *.tgz

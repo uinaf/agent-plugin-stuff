@@ -93,7 +93,7 @@ export function stateDirs(
   root: string,
   uid: number | undefined = process.getuid?.(),
 ): { results: string; scratch: string; scorecards: string } {
-  const base = path.join(root, ".skillcheck");
+  const base = path.join(root, ".agent-plugin-stuff");
   const id = createHash("sha256").update(path.resolve(root)).digest("hex").slice(0, 12);
   const owner = uid === undefined ? "" : `${uid}-`;
 

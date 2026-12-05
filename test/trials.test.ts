@@ -309,7 +309,7 @@ test("cli: an unsupported --agent-effort fails before an eval starts", () => {
     const r = runCli(["sweep", "--root", root, "--harness", "codex", "--agent-effort", "low"]);
     assert.equal(r.rc, 1);
     assert.match(r.stderr, /--agent-effort is only supported with --harness claude/);
-    assert.equal(fs.existsSync(path.join(root, ".skillcheck")), false);
+    assert.equal(fs.existsSync(path.join(root, ".agent-plugin-stuff")), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
