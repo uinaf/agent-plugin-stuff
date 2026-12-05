@@ -6,18 +6,21 @@ auth.
 ## Lint in CI
 
 ```sh
-pnpm add -D @uinaf/skillcheck
+pnpm add -D @uinaf/agent-plugin-stuff
 ```
 
 ```json
-{ "scripts": { "skills:lint": "skillcheck lint" } }
+{ "scripts": { "plugin:lint": "plugincheck" } }
 ```
+
+Use `plugincheck` for full plugin repos (skills, rules, manifests, MCP parity),
+`rulecheck` for rules only, or `skillcheck lint` for skills only.
 
 Add a CI job that checks out, sets up pnpm and the
 [supported Node](../README.md#install), installs with `--frozen-lockfile`, and
-runs `pnpm run skills:lint`. The job needs no secrets, and `--ignore-scripts` installs work. Run it through
-the script: a bare `npx skillcheck` resolves the latest registry version, not
-the pinned one.
+runs `pnpm run plugin:lint`. The job needs no secrets, and `--ignore-scripts`
+installs work. Run it through the script: a bare `npx plugincheck` resolves the
+latest registry version, not the pinned one.
 
 ## Evals
 

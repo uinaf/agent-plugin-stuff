@@ -1,18 +1,20 @@
 {
-  "name": "@uinaf/skillcheck",
+  "name": "@uinaf/agent-plugin-stuff",
   "version": "1.7.9",
-  "description": "Lint and eval harness for agent skills",
-  "homepage": "https://github.com/uinaf/skillcheck#readme",
+  "description": "Linters and eval harness for agent plugins, skills, and rules",
+  "homepage": "https://github.com/uinaf/agent-plugin-stuff#readme",
   "bugs": {
-    "url": "https://github.com/uinaf/skillcheck/issues"
+    "url": "https://github.com/uinaf/agent-plugin-stuff/issues"
   },
   "license": "MIT",
   "author": "undefined is not a function LLC",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/uinaf/skillcheck.git"
+    "url": "git+https://github.com/uinaf/agent-plugin-stuff.git"
   },
   "bin": {
+    "plugincheck": "dist/plugincheck.js",
+    "rulecheck": "dist/rulecheck.js",
     "skillcheck": "dist/cli.js"
   },
   "files": [

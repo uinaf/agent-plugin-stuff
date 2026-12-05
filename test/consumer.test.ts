@@ -47,6 +47,24 @@ test("packed CLI installs without eval peers, lints, and names missing peers", (
     assert.equal(linted.status, 0, linted.stderr);
     assert.match(linted.stdout, /skill lint: 2 package\(s\) clean/);
 
+    const ruleChecked = run(
+      path.join(consumer, "node_modules", ".bin", "rulecheck"),
+      [path.join(root, "test", "fixtures", "clean")],
+      consumer,
+    );
+
+    assert.equal(ruleChecked.status, 0, ruleChecked.stderr);
+    assert.match(ruleChecked.stdout, /rule lint: 0 rule\(s\) clean/);
+
+    const pluginChecked = run(
+      path.join(consumer, "node_modules", ".bin", "plugincheck"),
+      [path.join(root, "test", "fixtures", "clean")],
+      consumer,
+    );
+
+    assert.equal(pluginChecked.status, 0, pluginChecked.stderr);
+    assert.match(pluginChecked.stdout, /plugin lint: 2 skill\(s\), 0 rule\(s\)/);
+
     const preflight = run(
       path.join(consumer, "node_modules", ".bin", "skillcheck"),
       ["run", "missing-scenario", "--harness", "grok"],
@@ -60,16 +78,16 @@ test("packed CLI installs without eval peers, lints, and names missing peers", (
       /^missing eval package\(s\): promptfoo, @anthropic-ai\/claude-agent-sdk$/m,
     );
 
-    for (const entry of ["transform.js", "skill-evidence.js"]) {
+    for (const entry of ["transform.js", "skill-evidence.js", "rulecheck.js", "plugincheck.js"]) {
       assert.ok(
-        fs.existsSync(path.join(consumer, "node_modules/@uinaf/skillcheck/dist", entry)),
+        fs.existsSync(path.join(consumer, "node_modules/@uinaf/agent-plugin-stuff/dist", entry)),
         `packed dist is missing ${entry}`,
       );
     }
 
     const grokProviderPath = path.join(
       consumer,
-      "node_modules/@uinaf/skillcheck/dist/grok-provider.js",
+      "node_modules/@uinaf/agent-plugin-stuff/dist/grok-provider.js",
     );
 
     assert.ok(fs.existsSync(grokProviderPath));

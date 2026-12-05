@@ -59,6 +59,8 @@ export default defineConfig({
             "test/release-commit.test.ts",
             "test/cli.test.ts",
             "test/grok-provider.test.ts",
+            "test/plugin.test.ts",
+            "test/rules.test.ts",
             "test/transform.test.ts",
             "test/trials.test.ts",
             "test/fixtures/**",
@@ -66,7 +68,7 @@ export default defineConfig({
           output: [],
         },
         command:
-          "vp test run test/cli.test.ts test/grok-provider.test.ts test/release-commit.test.ts test/transform.test.ts test/trials.test.ts",
+          "vp test run test/cli.test.ts test/grok-provider.test.ts test/plugin.test.ts test/release-commit.test.ts test/rules.test.ts test/transform.test.ts test/trials.test.ts",
         dependsOn: ["pack"],
       },
       consumer: {
@@ -92,7 +94,14 @@ export default defineConfig({
   },
 
   pack: {
-    entry: ["src/cli.ts", "src/transform.ts", "src/grok-provider.ts", "src/skill-evidence.ts"],
+    entry: [
+      "src/cli.ts",
+      "src/rulecheck.ts",
+      "src/plugincheck.ts",
+      "src/transform.ts",
+      "src/grok-provider.ts",
+      "src/skill-evidence.ts",
+    ],
     unbundle: true,
     platform: "node",
     format: ["esm"],
