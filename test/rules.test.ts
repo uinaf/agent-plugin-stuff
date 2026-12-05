@@ -116,13 +116,45 @@ test("lintRules: catches missing rules field in .cursor-plugin/plugin.json when 
   });
 });
 
-test("lintRules: rejects frontmatter in bare .md and bad frontmatter in .mdc", () => {
+test("lintRules: accepts Antigravity frontmatter on .md that matches the .mdc copy", () => {
+  withTempDir((dir) => {
+    const body = "## Style\n\n- Keep it short.\n";
+    writeFile(
+      dir,
+      "rules/style.md",
+      `---\ntrigger: always_on\ndescription: Style rules\n---\n\n${body}`,
+    );
+    writeFile(
+      dir,
+      "rules/style.mdc",
+      `---\ndescription: Style rules\nalwaysApply: true\n---\n\n${body}`,
+    );
+    writeFile(
+      dir,
+      ".cursor-plugin/plugin.json",
+      JSON.stringify({ name: "demo", description: "demo", rules: ["rules/style.mdc"] }),
+    );
+
+    assert.deepEqual(lintRules(dir), { errors: [], count: 1 });
+
+    writeFile(dir, "rules/style.md", `---\ntrigger: always_on\ndescription: Other\n---\n\n${body}`);
+
+    assert.deepEqual(lintRules(dir).errors, [
+      "rules/style.mdc: description differs from rules/style.md",
+    ]);
+  });
+});
+
+test("lintRules: rejects bad frontmatter in .md and .mdc", () => {
   withTempDir((dir) => {
     writeFile(dir, "rules/bad.md", "---\nalwaysApply: true\n---\n\n# Bad\n");
     writeFile(dir, "rules/bad.mdc", "---\nunknown: 1\nalwaysApply: yes\n---\n\n# Bad\n");
 
     const report = lintRules(dir);
-    assert.ok(report.errors.some((e) => e.includes("must not contain YAML frontmatter")));
+    assert.ok(
+      report.errors.some((e) => e.includes("bad.md: unknown frontmatter key: alwaysApply")),
+    );
+    assert.ok(report.errors.some((e) => e.includes("bad.md: trigger is required")));
     assert.ok(report.errors.some((e) => e.includes("unknown frontmatter key: unknown")));
     assert.ok(report.errors.some((e) => e.includes("alwaysApply must be true or false")));
   });

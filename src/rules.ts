@@ -3,6 +3,7 @@ import path from "node:path";
 import type { LintReport } from "./lint.ts";
 
 const ALLOWED_MDC_KEYS = new Set(["description", "alwaysApply", "globs", "trigger"]);
+const ALLOWED_MD_KEYS = new Set(["description", "globs", "trigger"]);
 const ALLOWED_TRIGGERS = new Set(["always_on", "model_decision", "glob", "manual"]);
 
 function normalizeText(raw: string): string {
@@ -32,7 +33,12 @@ interface ParsedMdc {
   body: string;
 }
 
-function parseMdc(text: string, label: string, errors: Array<string>): ParsedMdc | undefined {
+function parseFrontmatter(
+  text: string,
+  label: string,
+  allowedKeys: ReadonlySet<string>,
+  errors: Array<string>,
+): ParsedMdc | undefined {
   const lines = text.split("\n");
 
   if (lines[0] !== "---") {
@@ -61,7 +67,7 @@ function parseMdc(text: string, label: string, errors: Array<string>): ParsedMdc
 
     const [, key, raw] = m;
 
-    if (!ALLOWED_MDC_KEYS.has(key)) {
+    if (!allowedKeys.has(key)) {
       errors.push(`${label}: unknown frontmatter key: ${key}`);
       continue;
     }
@@ -79,16 +85,14 @@ function parseMdc(text: string, label: string, errors: Array<string>): ParsedMdc
     fields.set(key, { raw: raw.trim(), value });
   }
 
-  const alwaysApply = fields.get("alwaysApply");
+  return { fields, body: lines.slice(close + 1).join("\n") };
+}
 
-  if (alwaysApply === undefined) {
-    errors.push(`${label}: alwaysApply is required (true or false)`);
-  } else if (alwaysApply.raw !== "true" && alwaysApply.raw !== "false") {
-    errors.push(
-      `${label}: alwaysApply must be true or false, got ${JSON.stringify(alwaysApply.raw)}`,
-    );
-  }
-
+function checkSharedFields(
+  fields: ParsedMdc["fields"],
+  label: string,
+  errors: Array<string>,
+): void {
   const description = fields.get("description");
 
   if (description !== undefined && description.value === "") {
@@ -106,6 +110,57 @@ function parseMdc(text: string, label: string, errors: Array<string>): ParsedMdc
   if (trigger !== undefined && !ALLOWED_TRIGGERS.has(trigger.value)) {
     errors.push(`${label}: invalid trigger: ${JSON.stringify(trigger.value)}`);
   }
+}
+
+function parseMd(text: string, label: string, errors: Array<string>): ParsedMdc | undefined {
+  const parsed = parseFrontmatter(text, label, ALLOWED_MD_KEYS, errors);
+
+  if (parsed === undefined) {
+    return undefined;
+  }
+
+  const { fields } = parsed;
+  checkSharedFields(fields, label, errors);
+
+  const trigger = fields.get("trigger")?.value;
+
+  if (trigger === undefined) {
+    errors.push(`${label}: trigger is required when a .md rule has frontmatter`);
+  }
+
+  if (trigger === "model_decision" && !fields.get("description")?.value) {
+    errors.push(`${label}: description is required when trigger is model_decision`);
+  }
+
+  if (trigger === "glob" && !fields.get("globs")?.value) {
+    errors.push(`${label}: globs is required when trigger is glob`);
+  }
+
+  return parsed;
+}
+
+function parseMdc(text: string, label: string, errors: Array<string>): ParsedMdc | undefined {
+  const parsed = parseFrontmatter(text, label, ALLOWED_MDC_KEYS, errors);
+
+  if (parsed === undefined) {
+    return undefined;
+  }
+
+  const { fields } = parsed;
+  checkSharedFields(fields, label, errors);
+
+  const alwaysApply = fields.get("alwaysApply");
+
+  if (alwaysApply === undefined) {
+    errors.push(`${label}: alwaysApply is required (true or false)`);
+  } else if (alwaysApply.raw !== "true" && alwaysApply.raw !== "false") {
+    errors.push(
+      `${label}: alwaysApply must be true or false, got ${JSON.stringify(alwaysApply.raw)}`,
+    );
+  }
+
+  const description = fields.get("description");
+  const globs = fields.get("globs");
 
   if (alwaysApply?.raw === "true" && !description?.value) {
     errors.push(`${label}: description is required when alwaysApply is true`);
@@ -115,7 +170,7 @@ function parseMdc(text: string, label: string, errors: Array<string>): ParsedMdc
     errors.push(`${label}: description or globs is required when alwaysApply is false`);
   }
 
-  return { fields, body: lines.slice(close + 1).join("\n") };
+  return parsed;
 }
 
 function resolveDeclaredRulePaths(
@@ -237,22 +292,27 @@ export function lintRules(root: string): LintReport {
   const mdSet = new Set(mdNames);
   const mdcSet = new Set(mdcNames);
   const mdBodies = new Map<string, string>();
+  const mdDescriptions = new Map<string, string | undefined>();
 
   for (const name of mdNames) {
     const file = path.join(rulesDir, `${name}.md`);
     const label = path.relative(root, file).replaceAll("\\", "/");
     const text = normalizeText(fs.readFileSync(file, "utf8"));
-    const trimmed = text.trim();
+    const hasFrontmatter = text === "---" || text.startsWith("---\n");
+    const parsed = hasFrontmatter ? parseMd(text, label, errors) : undefined;
+    const body = hasFrontmatter ? (parsed?.body ?? "") : text;
+    const trimmed = body.trim();
 
     if (trimmed === "") {
-      errors.push(`${label}: rule file is empty`);
-    } else if (trimmed === "---" || trimmed.startsWith("---\n")) {
-      errors.push(`${label}: bare .md rule must not contain YAML frontmatter`);
+      errors.push(`${label}: rule ${hasFrontmatter ? "body" : "file"} is empty`);
     } else {
-      checkRelativeLinks(text, rulesDir, label, errors);
+      checkRelativeLinks(body, rulesDir, label, errors);
     }
 
-    mdBodies.set(name, trimmed);
+    if (!hasFrontmatter || parsed !== undefined) {
+      mdBodies.set(name, trimmed);
+      mdDescriptions.set(name, parsed?.fields.get("description")?.value);
+    }
 
     if (hasCursorManifest && !mdcSet.has(name)) {
       errors.push(`${label}: missing Cursor copy rules/${name}.mdc`);
@@ -281,6 +341,12 @@ export function lintRules(root: string): LintReport {
 
     if (mdBody !== undefined && bodyTrimmed !== mdBody) {
       errors.push(`${label}: body differs from rules/${name}.md`);
+    }
+
+    const mdDescription = mdDescriptions.get(name);
+
+    if (mdDescription !== undefined && mdDescription !== parsed.fields.get("description")?.value) {
+      errors.push(`${label}: description differs from rules/${name}.md`);
     }
   }
 
