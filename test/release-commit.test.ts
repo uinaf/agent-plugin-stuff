@@ -60,7 +60,11 @@ for (const mode of [
 
     const context = {
       cwd,
-      env: { GITHUB_SHA: expected, GITHUB_REPOSITORY: "uinaf/skillcheck", GITHUB_TOKEN: "fixture" },
+      env: {
+        GITHUB_SHA: expected,
+        GITHUB_REPOSITORY: "uinaf/agent-plugin-stuff",
+        GITHUB_TOKEN: "fixture",
+      },
       nextRelease: { version: "1.0.1", gitHead: expected },
     };
 
@@ -103,7 +107,7 @@ for (const mode of [
 
       assert.equal(input.expectedHeadOid, expected);
       assert.deepEqual(input.branch, {
-        repositoryNameWithOwner: "uinaf/skillcheck",
+        repositoryNameWithOwner: "uinaf/agent-plugin-stuff",
         branchName: "main",
       });
       assert.deepEqual(input.fileChanges.additions, [

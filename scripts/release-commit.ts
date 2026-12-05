@@ -27,7 +27,7 @@ export async function prepare(_config: unknown, context: Context): Promise<void>
   const { cwd, env, nextRelease } = context;
   const expected = oid(env.GITHUB_SHA);
   const repository = env.GITHUB_REPOSITORY;
-  assert.equal(repository, "uinaf/skillcheck");
+  assert.equal(repository, "uinaf/agent-plugin-stuff");
   const token = env.GITHUB_TOKEN ?? env.GH_TOKEN;
   assert(token, "Release token required");
 

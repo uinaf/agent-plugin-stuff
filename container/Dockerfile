@@ -7,7 +7,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 RUN npm install --global \
-    "@uinaf/skillcheck@${SKILLCHECK_VERSION}" \
+    "@uinaf/agent-plugin-stuff@${SKILLCHECK_VERSION}" \
     "promptfoo@^0.123.1" \
     "@anthropic-ai/claude-agent-sdk@^0.3.281" \
     "@openai/codex-sdk@^0.156.1" \

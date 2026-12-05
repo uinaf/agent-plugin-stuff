@@ -1,8 +1,9 @@
 # AGENTS.md
 
-`@uinaf/skillcheck`: a lint and eval harness for agent skills, published to npm
-and used by uinaf skill repos. The [README](README.md) has the layout contract
-and the docs map.
+`@uinaf/agent-plugin-stuff`: linters (`plugincheck`, `rulecheck`, `skillcheck lint`)
+and eval harness (`skillcheck`) for agent plugins, published to npm and used by
+uinaf plugin repos. The [README](README.md) has the layout contract and the docs
+map.
 
 ## Invariants
 

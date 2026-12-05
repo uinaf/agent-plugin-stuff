@@ -245,7 +245,7 @@ function ensureEvalPackages(opts: RunOptions): void {
       `missing eval package(s): ${missing.join(", ")}`,
       "",
       "The eval engine is an optional peer so `skillcheck lint` installs stay",
-      "small. Evals are operator-run; install the peers next to @uinaf/skillcheck:",
+      "small. Evals are operator-run; install the peers next to @uinaf/agent-plugin-stuff:",
       "",
       `  pnpm add -D ${specs}`,
     ].join("\n"),
