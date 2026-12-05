@@ -225,7 +225,14 @@ function resolveDeclaredRulePaths(
         errors.push(`${manifestLabel}: rule path must end with .mdc: ${item}`);
       }
 
-      declared.push(path.relative(root, full).replaceAll("\\", "/"));
+      const rel = path.relative(root, full).replaceAll("\\", "/");
+
+      if (declared.includes(rel)) {
+        errors.push(`${manifestLabel}: rule listed twice: ${item}`);
+        continue;
+      }
+
+      declared.push(rel);
     }
 
     return declared;
@@ -261,7 +268,9 @@ function readCursorManifest(
   return parsed as Record<string, unknown>;
 }
 
-export function lintRules(root: string): LintReport {
+export type RuleLintOptions = { readonly alwaysOn?: boolean };
+
+export function lintRules(root: string, options: RuleLintOptions = {}): LintReport {
   const rulesDir = path.join(root, "rules");
   const cursorManifestPath = path.join(root, ".cursor-plugin/plugin.json");
   const hasRulesDir = fs.existsSync(rulesDir) && fs.statSync(rulesDir).isDirectory();
@@ -314,6 +323,10 @@ export function lintRules(root: string): LintReport {
       mdDescriptions.set(name, parsed?.fields.get("description")?.value);
     }
 
+    if (options.alwaysOn && parsed?.fields.get("trigger")?.value !== "always_on") {
+      errors.push(`${label}: trigger must be always_on`);
+    }
+
     if (hasCursorManifest && !mdcSet.has(name)) {
       errors.push(`${label}: missing Cursor copy rules/${name}.mdc`);
     }
@@ -325,8 +338,16 @@ export function lintRules(root: string): LintReport {
     const text = normalizeText(fs.readFileSync(file, "utf8"));
     const parsed = parseMdc(text, label, errors);
 
+    if (options.alwaysOn && !mdSet.has(name)) {
+      errors.push(`${label}: missing rules/${name}.md copy`);
+    }
+
     if (parsed === undefined) {
       continue;
+    }
+
+    if (options.alwaysOn && parsed.fields.get("alwaysApply")?.raw !== "true") {
+      errors.push(`${label}: alwaysApply must be true`);
     }
 
     const bodyTrimmed = parsed.body.trim();
