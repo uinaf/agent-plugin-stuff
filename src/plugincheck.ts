@@ -15,11 +15,11 @@ export function runPlugincheck(argv: Array<string>): void {
   const { positional, flags } = parseArgs(rest);
 
   if (positional.length > 1) {
-    fail("usage: plugincheck [lint] [<root>] [--root DIR]");
+    fail("usage: plugincheck [lint] [<root>] [--root DIR] [--always-on]");
   }
 
   const root = positional.length === 1 ? path.resolve(positional[0]) : resolveRoot(flags);
-  const report = lintPlugin(root);
+  const report = lintPlugin(root, { alwaysOn: flags.has("--always-on") });
 
   if (report.errors.length > 0) {
     for (const e of report.errors) {

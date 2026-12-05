@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { lintSkills } from "./lint.ts";
 import { lintRules } from "./rules.ts";
+import type { RuleLintOptions } from "./rules.ts";
 
 const MANIFEST_PATHS = ["plugin.json", ".cursor-plugin/plugin.json", ".claude-plugin/plugin.json"];
 
@@ -234,12 +235,12 @@ function lintMcpConfigs(root: string, errors: Array<string>): number {
   return count;
 }
 
-export function lintPlugin(root: string): PluginLintReport {
+export function lintPlugin(root: string, options: RuleLintOptions = {}): PluginLintReport {
   const errors: Array<string> = [];
   const manifestsCount = lintManifests(root, errors);
   const mcpCount = lintMcpConfigs(root, errors);
   const skills = lintSkills(root);
-  const rules = lintRules(root);
+  const rules = lintRules(root, options);
 
   errors.push(...skills.errors, ...rules.errors);
 

@@ -15,11 +15,11 @@ export function runRulecheck(argv: Array<string>): void {
   const { positional, flags } = parseArgs(rest);
 
   if (positional.length > 1) {
-    fail("usage: rulecheck [lint] [<root>] [--root DIR]");
+    fail("usage: rulecheck [lint] [<root>] [--root DIR] [--always-on]");
   }
 
   const root = positional.length === 1 ? path.resolve(positional[0]) : resolveRoot(flags);
-  const { errors, count } = lintRules(root);
+  const { errors, count } = lintRules(root, { alwaysOn: flags.has("--always-on") });
 
   if (errors.length > 0) {
     for (const e of errors) {

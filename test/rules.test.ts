@@ -207,3 +207,77 @@ test("rulecheck CLI exits 0 on clean root and 1 on broken root", () => {
     assert.match(bad.stderr, /body differs from rules\/style\.md/);
   });
 });
+
+test("lintRules: --always-on requires always_on and alwaysApply true on both copies", () => {
+  withTempDir((dir) => {
+    const body = "## Style\n\n- Keep it short.\n";
+    const md = (trigger: string) => `---\ntrigger: ${trigger}\ndescription: Style\n---\n\n${body}`;
+
+    const mdc = (alwaysApply: string) =>
+      `---\ndescription: Style\nalwaysApply: ${alwaysApply}\n---\n\n${body}`;
+
+    writeFile(dir, "rules/style.md", md("always_on"));
+    writeFile(dir, "rules/style.mdc", mdc("true"));
+
+    assert.deepEqual(lintRules(dir, { alwaysOn: true }), { errors: [], count: 1 });
+
+    writeFile(dir, "rules/style.md", md("manual"));
+    writeFile(dir, "rules/style.mdc", mdc("false"));
+
+    assert.deepEqual(lintRules(dir).errors, []);
+    assert.deepEqual(lintRules(dir, { alwaysOn: true }).errors, [
+      "rules/style.md: trigger must be always_on",
+      "rules/style.mdc: alwaysApply must be true",
+    ]);
+
+    writeFile(dir, "rules/style.md", body);
+
+    assert.deepEqual(lintRules(dir, { alwaysOn: true }).errors, [
+      "rules/style.md: trigger must be always_on",
+      "rules/style.mdc: alwaysApply must be true",
+    ]);
+  });
+});
+
+test("lintRules: --always-on rejects a .mdc without a .md copy", () => {
+  withTempDir((dir) => {
+    writeFile(dir, "rules/solo.mdc", "---\ndescription: Solo\nalwaysApply: true\n---\n\nSolo.\n");
+
+    assert.deepEqual(lintRules(dir).errors, []);
+    assert.deepEqual(lintRules(dir, { alwaysOn: true }).errors, [
+      "rules/solo.mdc: missing rules/solo.md copy",
+    ]);
+  });
+});
+
+test("lintRules: rejects a rule listed twice in .cursor-plugin/plugin.json", () => {
+  withTempDir((dir) => {
+    writeFile(dir, "rules/ts.mdc", "---\nglobs: **/*.ts\nalwaysApply: false\n---\n\nUse strict.\n");
+    writeFile(
+      dir,
+      ".cursor-plugin/plugin.json",
+      JSON.stringify({
+        name: "demo",
+        description: "demo",
+        rules: ["rules/ts.mdc", "./rules/ts.mdc"],
+      }),
+    );
+
+    assert.deepEqual(lintRules(dir).errors, [
+      ".cursor-plugin/plugin.json: rule listed twice: ./rules/ts.mdc",
+    ]);
+  });
+});
+
+test("rulecheck CLI applies --always-on", () => {
+  withTempDir((dir) => {
+    writeFile(dir, "rules/plain.md", "## Plain\n\n- Rule.\n");
+
+    const loose = spawnSync(process.execPath, [bin, dir], { encoding: "utf8" });
+    assert.equal(loose.status, 0, loose.stderr);
+
+    const strict = spawnSync(process.execPath, [bin, dir, "--always-on"], { encoding: "utf8" });
+    assert.equal(strict.status, 1);
+    assert.match(strict.stderr, /rules\/plain\.md: trigger must be always_on/);
+  });
+});

@@ -1,3 +1,5 @@
+![agent-plugin-stuff — lint and eval harness for agent skills.](https://uinaf.dev/og/banner/agent-plugin-stuff.png)
+
 # uinaf/agent-plugin-stuff
 
 Linters and eval harness for agent plugins, skills, and rules: keyless
@@ -19,6 +21,7 @@ no install scripts. Evals need optional peers ([adoption](docs/adoption.md)).
 ```sh
 plugincheck                                  # skills + rules + manifests + MCP parity
 rulecheck                                    # rules/*.md <-> *.mdc parity + Cursor manifest
+plugincheck --always-on                      # also require every rule to load always-on
 skillcheck lint                              # skills + eval scenarios only
 skillcheck run skills/wat/evals/basic        # one scenario, graded end to end
 skillcheck sweep --trials 3                  # every scenario, three trials each
@@ -41,7 +44,7 @@ the current directory.
 <root>/skills/<skill>/SKILL.md                       linted
 <root>/skills/<skill>/evals/<scenario>/task.md       the problem + input files
 <root>/skills/<skill>/evals/<scenario>/criteria.json the weighted checklist
-<root>/.agent-plugin-stuff/                                  results, scorecards
+<root>/.agent-plugin-stuff/                          results, scorecards
 ```
 
 `cli/*/skills/<skill>/` is scanned too, for repos that keep a skill next to the
