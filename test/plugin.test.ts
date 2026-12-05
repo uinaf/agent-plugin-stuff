@@ -94,6 +94,24 @@ test("lintPlugin: catches manifest name mismatch across harnesses", () => {
   });
 });
 
+test("lintPlugin: catches manifest description mismatch across harnesses", () => {
+  withTempDir((dir) => {
+    createCleanPlugin(dir);
+    writeFile(
+      dir,
+      ".claude-plugin/plugin.json",
+      JSON.stringify({ name: "demo", description: "Stale description" }),
+    );
+
+    const report = lintPlugin(dir);
+    assert.ok(
+      report.errors.some((e) =>
+        e.includes(".claude-plugin/plugin.json: description differs from plugin.json"),
+      ),
+    );
+  });
+});
+
 test("lintPlugin: catches MCP URL drift between mcp.json and .mcp.json", () => {
   withTempDir((dir) => {
     createCleanPlugin(dir);

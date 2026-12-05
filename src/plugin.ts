@@ -77,6 +77,7 @@ function checkDeclaredPaths(
 
 function lintManifests(root: string, errors: Array<string>): number {
   const names: Array<{ label: string; name: string }> = [];
+  const descriptions: Array<{ label: string; description: string }> = [];
   let count = 0;
 
   for (const rel of MANIFEST_PATHS) {
@@ -101,6 +102,8 @@ function lintManifests(root: string, errors: Array<string>): number {
 
     if (typeof manifest.description !== "string" || manifest.description.trim() === "") {
       errors.push(`${rel}: description is required and must be a non-empty string`);
+    } else {
+      descriptions.push({ label: rel, description: manifest.description.trim() });
     }
 
     for (const key of ["skills", "agents", "commands"]) {
@@ -116,6 +119,16 @@ function lintManifests(root: string, errors: Array<string>): number {
         errors.push(
           `${other.label}: name ${JSON.stringify(other.name)} differs from ${primary.label} (${JSON.stringify(primary.name)})`,
         );
+      }
+    }
+  }
+
+  if (descriptions.length > 1) {
+    const primary = descriptions[0];
+
+    for (const other of descriptions.slice(1)) {
+      if (other.description !== primary.description) {
+        errors.push(`${other.label}: description differs from ${primary.label}`);
       }
     }
   }
