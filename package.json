@@ -34,17 +34,17 @@
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.281",
-    "@openai/codex-sdk": "^0.172.0",
+    "@openai/codex-sdk": "^0.174.0",
     "@types/node": "^26.6.2",
     "@uinaf/oxlint-config": "1.0.5",
-    "promptfoo": "^0.126.0",
+    "promptfoo": "^0.127.0",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.281",
-    "@openai/codex-sdk": "^0.156.1 || ^0.157.0 || ^0.160.0 || ^0.161.0 || ^0.163.0 || ^0.164.0 || ^0.165.0 || ^0.166.0 || ^0.167.0 || ^0.169.0 || ^0.170.0 || ^0.171.0 || ^0.172.0",
-    "promptfoo": "^0.123.1 || ^0.124.0 || ^0.125.0 || ^0.126.0"
+    "@openai/codex-sdk": "^0.156.1 || ^0.157.0 || ^0.160.0 || ^0.161.0 || ^0.163.0 || ^0.164.0 || ^0.165.0 || ^0.166.0 || ^0.167.0 || ^0.169.0 || ^0.170.0 || ^0.171.0 || ^0.172.0 || ^0.174.0",
+    "promptfoo": "^0.123.1 || ^0.124.0 || ^0.125.0 || ^0.126.0 || ^0.127.0"
   },
   "peerDependenciesMeta": {
     "@anthropic-ai/claude-agent-sdk": {
@@ -67,5 +67,5 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@12.25.1"
+  "packageManager": "pnpm@12.26.0"
 }
