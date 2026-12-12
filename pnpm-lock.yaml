@@ -220,25 +220,25 @@ importers:
     devDependencies:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.281
-        version: 0.3.341(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.3.345(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
       '@openai/codex-sdk':
-        specifier: ^0.175.0
-        version: 0.175.0
+        specifier: ^0.177.0
+        version: 0.177.1
       '@types/node':
         specifier: ^26.6.2
-        version: 26.6.11
+        version: 26.6.12
       '@uinaf/oxlint-config':
         specifier: 1.0.5
-        version: 1.0.5(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
+        version: 1.0.5(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
       promptfoo:
         specifier: ^0.127.0
-        version: 0.127.0(@anthropic-ai/claude-agent-sdk@0.3.341(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@aws-sdk/credential-providers@3.1185.0)(@openai/codex-sdk@0.175.0)(@smithy/hash-node@4.5.2)(@smithy/signature-v4@5.7.6)(@types/json-schema@7.0.15)(@types/node@26.6.11)(pg@8.23.1)(socks@2.8.11)
+        version: 0.127.0(@anthropic-ai/claude-agent-sdk@0.3.345(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@aws-sdk/credential-providers@3.1185.0)(@openai/codex-sdk@0.177.1)(@smithy/hash-node@4.5.2)(@smithy/signature-v4@5.7.6)(@types/json-schema@7.0.15)(@types/node@26.6.12)(pg@8.23.1)(socks@2.8.11)
       vite:
         specifier: 'catalog:'
-        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)'
+        version: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)'
       vite-plus:
         specifier: 'catalog:'
-        version: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
+        version: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
 
 packages:
 
@@ -258,52 +258,52 @@ packages:
     resolution: {integrity: sha512-5lWq7zSfRaU5ylDESn3sDQjgGl2AI1vjZKO/6JY3aFW70ct4zcP1kN+ZUYOuTXr28fVsYbyu2YFhddLdIgQFZQ==}
     engines: {node: '>=18'}
 
-  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.341':
-    resolution: {integrity: sha512-xzdnjz29WjJ1CU2i7RC+CPD1bc2nATAm1nh1hSt+nRJCAFVlf/L9dmdqecDcuAvne0K2jEi1fCoD1adKdPZbfA==}
+  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.345':
+    resolution: {integrity: sha512-JbhBYM07Fr559YQjZ2Hqv9QwsYUsxZaCL84QqMPu+KMfX8RC9BzzbWyB2dKzp7k7nMvoZK0kjJJiTt8T0f2+yw==}
     cpu: [arm64]
     os: [darwin]
 
-  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.341':
-    resolution: {integrity: sha512-uaMBwPYFIiRCYeiIaolBzhT5SasTlkyY8Hq+zGpSBAA/ldwWmHzfgGjmDpQB+Kd8Syk5aRD6BEcL+syYb6YD5A==}
+  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.345':
+    resolution: {integrity: sha512-ZabDmqeus88KVJP0UKNfeumK0+jyLpy9N8kl0oQkUIb6znMVCqzDh6PMPv/aJVPtgdIOJYcHJQpHXkwcgFRQzQ==}
     cpu: [x64]
     os: [darwin]
 
-  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.341':
-    resolution: {integrity: sha512-J1e+hvtVhjlmQA4Qo/JBitSJE9+C+M0IrdENMBDO6aXLScZIfVPNUTHxycG0y9gC99ndTsBjLg8h3+y77OeuHg==}
+  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.345':
+    resolution: {integrity: sha512-2EyU8n805lm/szt77TRV7D3ReR37wRERxdrlPsW9fPwbywkf9WqtsK7JAUMlRRbBvRDoM6d1woSLx5JlM3Xpvg==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.341':
-    resolution: {integrity: sha512-Pj2ntKiZLCmIDHeppt8syvGvOEAGpVA3Us3T1AGgzX/gz/LYmBmMfs4buCVoK0+CKWv8kxTvMWfFYamVEkHFXg==}
+  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.345':
+    resolution: {integrity: sha512-dvNxISOB/ILtQ7hx4gTDJE+o/bcawKn7joTfoycf0Hxpg90wffWQoDRglktJjYXlZG+Jh0h4t+ELczFQ4pzelQ==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.341':
-    resolution: {integrity: sha512-SCXiZmPb2gY1x/e6mdfwZJfEKO/enbzxVYdXORopsnoOzqka0l2psscvNykgeP1oVF1jqcyGV42vJqjZZBB/7g==}
+  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.345':
+    resolution: {integrity: sha512-pVsJ3tq/DZ8o1D3/n94uq8prU58pEURQqtkPYKqQ/T4FzsLJJLjxuKT37bLacZA5RLNbnC7Xtxt9GnToR8+8Uw==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.341':
-    resolution: {integrity: sha512-7gEHGizE/TRsx8PBGa3IPx0ix+ClA57l/dBkz1SPRvJHsvTZE5ShvmGuyro2uHxgjh3nNZn2/BK4Y+LvwaOdfA==}
+  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.345':
+    resolution: {integrity: sha512-FWVNBftMT4ffiMJM5EcpUV/h/Z0bCEwr+1+cZqlqwFbwIwSJ0eA28GaA+bjXq4HEGlKdP/r1Wwru6nJmN5B5SQ==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.341':
-    resolution: {integrity: sha512-z3ONvvWfg4uaSPe5CcKNCniHmVFm0NGSq8qHUnU79F/Ttai+ix8Ulf/cOkXc/e/Djz3C9UHscBSd7a9KpKN0iA==}
+  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.345':
+    resolution: {integrity: sha512-qubRgJnMcQgyYXbmo6p6XQiiWypVk/lP1ziqyUfmdGfzoO+R/EH0ublVJqLunPEANYnOyMlo9Tq4kjCohbPJ3A==}
     cpu: [arm64]
     os: [win32]
 
-  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.341':
-    resolution: {integrity: sha512-LGc6CqAV49LhmV0BV/SexiuL8CQ0p+vSgytQnHsQm1W+hCbtK/n6UnW3R9oc+48h11tg2ssZEgiY94YvgcwyFw==}
+  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.345':
+    resolution: {integrity: sha512-u5bfSe1d80X06hpOSx8rpyLHlmkgynfyOJ6oAqTUbOHwCoit+pAv5AVxx49Wm5fQv/K/yzVUlNaiFFU889EzVg==}
     cpu: [x64]
     os: [win32]
 
-  '@anthropic-ai/claude-agent-sdk@0.3.341':
-    resolution: {integrity: sha512-9GtZkaI4F8a9l9PwbpVuVge9APCz60EfLYSHCeVH8QaBq9WYtvPlLRasBFqTrD7MetGCnQQgf0uuHCaFA0n4nA==}
+  '@anthropic-ai/claude-agent-sdk@0.3.345':
+    resolution: {integrity: sha512-Ei0IQf6mDshu2JVHuz6jMRxuNgJME8Ltr/f8vCnzNN38gFGGlIYxeRx/McYDS9fcGtPvjBwvVl9k92cukN7T0Q==}
     engines: {node: '>=18.14.0'}
     peerDependencies:
       '@anthropic-ai/sdk': '>=0.93.0'
@@ -1193,47 +1193,47 @@ packages:
   '@nodable/entities@3.1.0':
     resolution: {integrity: sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==}
 
-  '@openai/codex-sdk@0.175.0':
-    resolution: {integrity: sha512-UrR6F9L0cDzwODN7gFSJieu+VN9Qqf5cMtRpH26oD+egajVzgdgsb6WVkGPy4joC1QkMgIYF7moNIVzkS6H00Q==}
+  '@openai/codex-sdk@0.177.1':
+    resolution: {integrity: sha512-nE1mv9HnbIXEdCsv5xpTn2cT0HLjNtDPJVmKeVX755DPAtNmaGA7qoqibmOY7nul3x47ZzvDJzvgKlOpCQY5yA==}
     engines: {node: '>=18'}
 
-  '@openai/codex@0.175.0':
-    resolution: {integrity: sha512-sKjmKQxqx9+m5pQGuh1jfEQpr9J2e5mDd12tIeppLpQmNMVOeNBaX/fjUxzMEw5IXtIBod/HMCQxezB2nNn7pw==}
+  '@openai/codex@0.177.1':
+    resolution: {integrity: sha512-90tr4hE1orjRuEGOpDnnhZgKhD/pLd/bmHXo79ZCu1JwQy1P8r2iyIbC2ReOC/eHphW0s9rvMmtGSHmBCRQVYA==}
     engines: {node: '>=16'}
     hasBin: true
 
-  '@openai/codex@0.175.0-darwin-arm64':
-    resolution: {integrity: sha512-+v4q0Nr+JAyyqrJGOcQGmJ64Tqcg7FK7bw2XnMNQQ6AGRxwaMUuXi4p9HUjfuC9C31ddnGrfVuiYftQq/QEQ1g==}
+  '@openai/codex@0.177.1-darwin-arm64':
+    resolution: {integrity: sha512-fkt62/+9me24/hk4qhAR/1TZa32xDOIjk9G3kG2F1ylcopsKMnvGlKELkLk3iSJL8XAkQ/M7hZYGEvQdwAbNPA==}
     engines: {node: '>=16'}
     cpu: [arm64]
     os: [darwin]
 
-  '@openai/codex@0.175.0-darwin-x64':
-    resolution: {integrity: sha512-u/qlP419Xjey2dNCBKqazvlRJAf9UTwnlollNYd8WQVWNg4FQ7wod5wguPGzFGiuxlCRCa2g4mIg0l8c427AQw==}
+  '@openai/codex@0.177.1-darwin-x64':
+    resolution: {integrity: sha512-xlseFadMM06qv7w1YBlbgQY0Db7IFs4s6Eec7YKldioj9XiIk09nyhBIHatBVtk3nYWKzaU16e/emtLwniwQlw==}
     engines: {node: '>=16'}
     cpu: [x64]
     os: [darwin]
 
-  '@openai/codex@0.175.0-linux-arm64':
-    resolution: {integrity: sha512-R92W06UmBMX8NaLnTFkytxO9jSvZYdNdTSqR1PGHwnuXa8Zb4slupDtOsw6RHWv9rMjHu8PUITqETi7fT2coAQ==}
+  '@openai/codex@0.177.1-linux-arm64':
+    resolution: {integrity: sha512-R9GrySDMC4AgfeBUp+bMJMOfxUVwXbIQukNxUbMmnM2g5A/+PxcirrrprxXmSSeWXPWET3m4DHSddtVyJMlnyw==}
     engines: {node: '>=16'}
     cpu: [arm64]
     os: [linux]
 
-  '@openai/codex@0.175.0-linux-x64':
-    resolution: {integrity: sha512-Kl0Q6Kb+1/bNJn9p7N08e4bnW0S3vHQVzzJkVOMgamm8CNLs7EqjSb2sNu39LZmR3OibyLWJTakj21trlj99sg==}
+  '@openai/codex@0.177.1-linux-x64':
+    resolution: {integrity: sha512-Mc+UOWLJuphmX1b19+VbfEF1nGslYIhrI5Rpn69LRFDmadZiC3GyfcV76y7VbT/7mh8/Kvkz9RRvtkceho5VGQ==}
     engines: {node: '>=16'}
     cpu: [x64]
     os: [linux]
 
-  '@openai/codex@0.175.0-win32-arm64':
-    resolution: {integrity: sha512-W7DPRnh7X9w35jKTv3Rn5cZP3bR3jR0ddGpxA4lbCTL7ctRsXJya+NBBnCJwBkBEVNuta1Pzh2FbcRgoh1gJFA==}
+  '@openai/codex@0.177.1-win32-arm64':
+    resolution: {integrity: sha512-RZx+8fRCLE6Da1bUq4ZjmpuaE2N7s07VE0syr2BlRH5YeGiykDFJ52tTu9Sg8ZVe+dfhX3B2nDUT3v9JLBUj6A==}
     engines: {node: '>=16'}
     cpu: [arm64]
     os: [win32]
 
-  '@openai/codex@0.175.0-win32-x64':
-    resolution: {integrity: sha512-m5YCGmkfS6hGCmeuibojoIjSPfpklLeiCsp3JVXtq4+dshlMAc1cX+jJ1SNVet5hSCNvO1/GantvXjbJazZJPQ==}
+  '@openai/codex@0.177.1-win32-x64':
+    resolution: {integrity: sha512-o/nWFQg8XjCLOZh+VU4iISUlZcosDO1kxY3e58Jr7ZCzXi5NH8num7XjAUudzPsXtXOPTl1HPmzhmGMU9VrYmg==}
     engines: {node: '>=16'}
     cpu: [x64]
     os: [win32]
@@ -1754,8 +1754,8 @@ packages:
   '@types/node@25.9.12':
     resolution: {integrity: sha512-49uWGmIcvfuuEnFIm83Pn7MGcDvdY8UQ3v3DF4O0ouWbElWTaT/HudacSntQwFrnLAgiMoKtXEVV5dFC+DZ2cQ==}
 
-  '@types/node@26.6.11':
-    resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
   '@types/pegjs@0.10.6':
     resolution: {integrity: sha512-eLYXDbZWXh2uxf+w8sXS8d6KSoXTswfps6fvCUuVAGN8eRpfe7h9eSRydxiSJvo9Bf+GzifsDOr9TMQlmJdmkw==}
@@ -3928,44 +3928,44 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.341':
+  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.345':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.341':
+  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.345':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.341':
+  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.345':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.341':
+  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.345':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.341':
+  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.345':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.341':
+  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.345':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.341':
+  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.345':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.341':
+  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.345':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk@0.3.341(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)':
+  '@anthropic-ai/claude-agent-sdk@0.3.345(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 1.12.0(zod@4.6.7)
       '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
       zod: 4.6.7
     optionalDependencies:
-      '@anthropic-ai/claude-agent-sdk-darwin-arm64': 0.3.341
-      '@anthropic-ai/claude-agent-sdk-darwin-x64': 0.3.341
-      '@anthropic-ai/claude-agent-sdk-linux-arm64': 0.3.341
-      '@anthropic-ai/claude-agent-sdk-linux-arm64-musl': 0.3.341
-      '@anthropic-ai/claude-agent-sdk-linux-x64': 0.3.341
-      '@anthropic-ai/claude-agent-sdk-linux-x64-musl': 0.3.341
-      '@anthropic-ai/claude-agent-sdk-win32-arm64': 0.3.341
-      '@anthropic-ai/claude-agent-sdk-win32-x64': 0.3.341
+      '@anthropic-ai/claude-agent-sdk-darwin-arm64': 0.3.345
+      '@anthropic-ai/claude-agent-sdk-darwin-x64': 0.3.345
+      '@anthropic-ai/claude-agent-sdk-linux-arm64': 0.3.345
+      '@anthropic-ai/claude-agent-sdk-linux-arm64-musl': 0.3.345
+      '@anthropic-ai/claude-agent-sdk-linux-x64': 0.3.345
+      '@anthropic-ai/claude-agent-sdk-linux-x64-musl': 0.3.345
+      '@anthropic-ai/claude-agent-sdk-win32-arm64': 0.3.345
+      '@anthropic-ai/claude-agent-sdk-win32-x64': 0.3.345
 
   '@anthropic-ai/sdk@1.12.0(zod@4.6.7)':
     dependencies:
@@ -4469,13 +4469,13 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@cloudflare/oxlint-config@0.2.0(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))':
+  '@cloudflare/oxlint-config@0.2.0(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))':
     dependencies:
-      '@nkzw/oxlint-config': 4.1.0(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
+      '@nkzw/oxlint-config': 4.1.0(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
     optionalDependencies:
-      oxlint: 1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
+      oxlint: 1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
       tsrs: 7.1.0-beta.tsrs7
-      vite-plus: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
+      vite-plus: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
     transitivePeerDependencies:
       - eslint
       - eslint-plugin-perfectionist
@@ -4696,79 +4696,79 @@ snapshots:
 
   '@inquirer/ansi@2.1.2': {}
 
-  '@inquirer/checkbox@5.3.2(@types/node@26.6.11)':
+  '@inquirer/checkbox@5.3.2(@types/node@26.6.12)':
     dependencies:
       '@inquirer/ansi': 2.1.2
-      '@inquirer/core': 12.1.2(@types/node@26.6.11)
+      '@inquirer/core': 12.1.2(@types/node@26.6.12)
       '@inquirer/figures': 2.1.1
-      '@inquirer/type': 4.3.2(@types/node@26.6.11)
+      '@inquirer/type': 4.3.2(@types/node@26.6.12)
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
-  '@inquirer/confirm@6.4.2(@types/node@26.6.11)':
+  '@inquirer/confirm@6.4.2(@types/node@26.6.12)':
     dependencies:
-      '@inquirer/core': 12.1.2(@types/node@26.6.11)
-      '@inquirer/type': 4.3.2(@types/node@26.6.11)
+      '@inquirer/core': 12.1.2(@types/node@26.6.12)
+      '@inquirer/type': 4.3.2(@types/node@26.6.12)
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
-  '@inquirer/core@12.1.2(@types/node@26.6.11)':
+  '@inquirer/core@12.1.2(@types/node@26.6.12)':
     dependencies:
       '@inquirer/ansi': 2.1.2
       '@inquirer/figures': 2.1.1
-      '@inquirer/type': 4.3.2(@types/node@26.6.11)
+      '@inquirer/type': 4.3.2(@types/node@26.6.12)
       cli-width: 4.1.0
       fast-string-width: 3.0.2
       fast-wrap-ansi: 0.2.4
       mute-stream: 3.0.0
       signal-exit: 4.1.0
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
-  '@inquirer/editor@5.5.1(@types/node@26.6.11)':
+  '@inquirer/editor@5.5.1(@types/node@26.6.12)':
     dependencies:
-      '@inquirer/core': 12.1.2(@types/node@26.6.11)
-      '@inquirer/external-editor': 3.1.2(@types/node@26.6.11)
-      '@inquirer/type': 4.3.2(@types/node@26.6.11)
+      '@inquirer/core': 12.1.2(@types/node@26.6.12)
+      '@inquirer/external-editor': 3.1.2(@types/node@26.6.12)
+      '@inquirer/type': 4.3.2(@types/node@26.6.12)
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
-  '@inquirer/external-editor@3.1.2(@types/node@26.6.11)':
+  '@inquirer/external-editor@3.1.2(@types/node@26.6.12)':
     dependencies:
       chardet: 2.2.0
       iconv-lite: 0.7.3
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
   '@inquirer/figures@2.1.1': {}
 
-  '@inquirer/input@5.2.2(@types/node@26.6.11)':
+  '@inquirer/input@5.2.2(@types/node@26.6.12)':
     dependencies:
-      '@inquirer/core': 12.1.2(@types/node@26.6.11)
-      '@inquirer/type': 4.3.2(@types/node@26.6.11)
+      '@inquirer/core': 12.1.2(@types/node@26.6.12)
+      '@inquirer/type': 4.3.2(@types/node@26.6.12)
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
-  '@inquirer/search@4.4.2(@types/node@26.6.11)':
+  '@inquirer/search@4.4.2(@types/node@26.6.12)':
     dependencies:
-      '@inquirer/core': 12.1.2(@types/node@26.6.11)
+      '@inquirer/core': 12.1.2(@types/node@26.6.12)
       '@inquirer/figures': 2.1.1
-      '@inquirer/type': 4.3.2(@types/node@26.6.11)
+      '@inquirer/type': 4.3.2(@types/node@26.6.12)
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
-  '@inquirer/select@5.3.2(@types/node@26.6.11)':
+  '@inquirer/select@5.3.2(@types/node@26.6.12)':
     dependencies:
       '@inquirer/ansi': 2.1.2
-      '@inquirer/core': 12.1.2(@types/node@26.6.11)
+      '@inquirer/core': 12.1.2(@types/node@26.6.12)
       '@inquirer/figures': 2.1.1
-      '@inquirer/type': 4.3.2(@types/node@26.6.11)
+      '@inquirer/type': 4.3.2(@types/node@26.6.12)
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
-  '@inquirer/type@4.3.2(@types/node@26.6.11)':
+  '@inquirer/type@4.3.2(@types/node@26.6.12)':
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
@@ -4946,48 +4946,48 @@ snapshots:
 
   '@nkzw/eslint-plugin@3.0.0': {}
 
-  '@nkzw/oxlint-config@4.1.0(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))':
+  '@nkzw/oxlint-config@4.1.0(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))':
     dependencies:
       '@nkzw/eslint-plugin': 3.0.0
       eslint-plugin-no-only-tests: 3.4.0
     optionalDependencies:
-      oxlint: 1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
+      oxlint: 1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
       tsrs: 7.1.0-beta.tsrs7
-      vite-plus: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
+      vite-plus: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
     transitivePeerDependencies:
       - eslint
 
   '@nodable/entities@3.1.0': {}
 
-  '@openai/codex-sdk@0.175.0':
+  '@openai/codex-sdk@0.177.1':
     dependencies:
-      '@openai/codex': 0.175.0
+      '@openai/codex': 0.177.1
 
-  '@openai/codex@0.175.0':
+  '@openai/codex@0.177.1':
     optionalDependencies:
-      '@openai/codex-darwin-arm64': '@openai/codex@0.175.0-darwin-arm64'
-      '@openai/codex-darwin-x64': '@openai/codex@0.175.0-darwin-x64'
-      '@openai/codex-linux-arm64': '@openai/codex@0.175.0-linux-arm64'
-      '@openai/codex-linux-x64': '@openai/codex@0.175.0-linux-x64'
-      '@openai/codex-win32-arm64': '@openai/codex@0.175.0-win32-arm64'
-      '@openai/codex-win32-x64': '@openai/codex@0.175.0-win32-x64'
+      '@openai/codex-darwin-arm64': '@openai/codex@0.177.1-darwin-arm64'
+      '@openai/codex-darwin-x64': '@openai/codex@0.177.1-darwin-x64'
+      '@openai/codex-linux-arm64': '@openai/codex@0.177.1-linux-arm64'
+      '@openai/codex-linux-x64': '@openai/codex@0.177.1-linux-x64'
+      '@openai/codex-win32-arm64': '@openai/codex@0.177.1-win32-arm64'
+      '@openai/codex-win32-x64': '@openai/codex@0.177.1-win32-x64'
 
-  '@openai/codex@0.175.0-darwin-arm64':
+  '@openai/codex@0.177.1-darwin-arm64':
     optional: true
 
-  '@openai/codex@0.175.0-darwin-x64':
+  '@openai/codex@0.177.1-darwin-x64':
     optional: true
 
-  '@openai/codex@0.175.0-linux-arm64':
+  '@openai/codex@0.177.1-linux-arm64':
     optional: true
 
-  '@openai/codex@0.175.0-linux-x64':
+  '@openai/codex@0.177.1-linux-x64':
     optional: true
 
-  '@openai/codex@0.175.0-win32-arm64':
+  '@openai/codex@0.177.1-win32-arm64':
     optional: true
 
-  '@openai/codex@0.175.0-win32-x64':
+  '@openai/codex@0.177.1-win32-x64':
     optional: true
 
   '@opencode-ai/sdk@1.19.6':
@@ -5353,7 +5353,7 @@ snapshots:
 
   '@types/cors@2.8.19':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
   '@types/deep-eql@4.0.2': {}
 
@@ -5366,7 +5366,7 @@ snapshots:
       undici-types: 7.24.6
     optional: true
 
-  '@types/node@26.6.11':
+  '@types/node@26.6.12':
     dependencies:
       undici-types: 8.9.0
 
@@ -5385,7 +5385,7 @@ snapshots:
 
   '@types/ws@8.18.2':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
 
   '@typespec/ts-http-runtime@0.3.11':
     dependencies:
@@ -5396,13 +5396,13 @@ snapshots:
       - supports-color
     optional: true
 
-  '@uinaf/oxlint-config@1.0.5(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))':
+  '@uinaf/oxlint-config@1.0.5(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))':
     dependencies:
-      '@cloudflare/oxlint-config': 0.2.0(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
+      '@cloudflare/oxlint-config': 0.2.0(oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
       '@uinaf/oxlint-plugin-no-comments': 1.2.0
     optionalDependencies:
-      oxlint: 1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
-      vite-plus: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
+      oxlint: 1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
+      vite-plus: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
     transitivePeerDependencies:
       - eslint
       - eslint-plugin-perfectionist
@@ -5412,29 +5412,29 @@ snapshots:
 
   '@vercel/oidc@3.2.0': {}
 
-  '@vitest/browser-preview@5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)':
+  '@vitest/browser-preview@5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)':
     dependencies:
       '@testing-library/dom': 10.4.2
       '@testing-library/user-event': 14.6.14(@testing-library/dom@10.4.2)
-      '@vitest/browser': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
+      '@vitest/browser': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
     transitivePeerDependencies:
       - bufferutil
       - msw
       - utf-8-validate
       - vite
 
-  '@vitest/browser@5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)':
+  '@vitest/browser@5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)':
     dependencies:
       '@blazediff/core': 1.10.0
-      '@vitest/mocker': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
+      '@vitest/mocker': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
       '@vitest/ui': 5.1.2(vitest@5.1.2)
       '@vitest/utils': 5.1.2
       magic-string: 1.4.5
       pngjs: 7.0.0
       sirv: 3.0.2
       tinyrainbow: 3.2.1
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
       ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
@@ -5442,14 +5442,14 @@ snapshots:
       - utf-8-validate
       - vite
 
-  '@vitest/mocker@5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))':
+  '@vitest/mocker@5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      vite: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)'
+      vite: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)'
 
   '@vitest/pretty-format@5.1.2':
     dependencies:
@@ -5472,7 +5472,7 @@ snapshots:
       pathe: 2.0.3
       sirv: 3.0.2
       tinyrainbow: 3.2.1
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
 
   '@vitest/utils@5.1.2':
     dependencies:
@@ -5480,7 +5480,7 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.2.1
 
-  '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)':
+  '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)':
     dependencies:
       '@oxc-project/runtime': 0.161.0
       '@oxc-project/types': 0.161.0
@@ -5488,7 +5488,7 @@ snapshots:
       postcss: 8.5.34
       yuku: 0.29.0
     optionalDependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       '@voidzero-dev/vite-plus-darwin-arm64': 1.9.0
       '@voidzero-dev/vite-plus-darwin-x64': 1.9.0
       '@voidzero-dev/vite-plus-linux-arm64-gnu': 1.9.0
@@ -5877,7 +5877,7 @@ snapshots:
   engine.io@6.6.13:
     dependencies:
       '@types/cors': 2.8.19
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       '@types/ws': 8.18.2
       accepts: 1.3.8
       cookie: 0.7.2
@@ -6655,7 +6655,7 @@ snapshots:
       stdin-discarder: 0.3.2
       string-width: 8.3.0
 
-  oxfmt@0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)):
+  oxfmt@0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)):
     dependencies:
       tinypool: 2.2.0
     optionalDependencies:
@@ -6678,9 +6678,9 @@ snapshots:
       '@oxfmt/binding-win32-arm64-msvc': 0.81.0
       '@oxfmt/binding-win32-ia32-msvc': 0.81.0
       '@oxfmt/binding-win32-x64-msvc': 0.81.0
-      vite-plus: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
+      vite-plus: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
 
-  oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)):
+  oxlint@1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)):
     optionalDependencies:
       '@oxlint/binding-android-arm-eabi': 1.96.0
       '@oxlint/binding-android-arm64': 1.96.0
@@ -6701,7 +6701,7 @@ snapshots:
       '@oxlint/binding-win32-arm64-msvc': 1.96.0
       '@oxlint/binding-win32-ia32-msvc': 1.96.0
       '@oxlint/binding-win32-x64-msvc': 1.96.0
-      vite-plus: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
+      vite-plus: 1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)
 
   pac-proxy-agent@9.1.1:
     dependencies:
@@ -6838,18 +6838,18 @@ snapshots:
 
   promise-limit@2.7.0: {}
 
-  promptfoo@0.127.0(@anthropic-ai/claude-agent-sdk@0.3.341(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@aws-sdk/credential-providers@3.1185.0)(@openai/codex-sdk@0.175.0)(@smithy/hash-node@4.5.2)(@smithy/signature-v4@5.7.6)(@types/json-schema@7.0.15)(@types/node@26.6.11)(pg@8.23.1)(socks@2.8.11):
+  promptfoo@0.127.0(@anthropic-ai/claude-agent-sdk@0.3.345(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@aws-sdk/credential-providers@3.1185.0)(@openai/codex-sdk@0.177.1)(@smithy/hash-node@4.5.2)(@smithy/signature-v4@5.7.6)(@types/json-schema@7.0.15)(@types/node@26.6.12)(pg@8.23.1)(socks@2.8.11):
     dependencies:
       '@anthropic-ai/sdk': 1.12.0(zod@4.6.7)
       '@apidevtools/json-schema-ref-parser': 16.1.1(@types/json-schema@7.0.15)
       '@hono/node-server': 2.1.11(hono@4.13.23)
-      '@inquirer/checkbox': 5.3.2(@types/node@26.6.11)
-      '@inquirer/confirm': 6.4.2(@types/node@26.6.11)
-      '@inquirer/core': 12.1.2(@types/node@26.6.11)
-      '@inquirer/editor': 5.5.1(@types/node@26.6.11)
-      '@inquirer/input': 5.2.2(@types/node@26.6.11)
-      '@inquirer/search': 4.4.2(@types/node@26.6.11)
-      '@inquirer/select': 5.3.2(@types/node@26.6.11)
+      '@inquirer/checkbox': 5.3.2(@types/node@26.6.12)
+      '@inquirer/confirm': 6.4.2(@types/node@26.6.12)
+      '@inquirer/core': 12.1.2(@types/node@26.6.12)
+      '@inquirer/editor': 5.5.1(@types/node@26.6.12)
+      '@inquirer/input': 5.2.2(@types/node@26.6.12)
+      '@inquirer/search': 4.4.2(@types/node@26.6.12)
+      '@inquirer/select': 5.3.2(@types/node@26.6.12)
       '@libsql/client': 0.18.0
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/context-async-hooks': 3.1.2(@opentelemetry/api@1.10.0)
@@ -6915,7 +6915,7 @@ snapshots:
       ws: 8.23.1
       zod: 4.6.7
     optionalDependencies:
-      '@anthropic-ai/claude-agent-sdk': 0.3.341(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
+      '@anthropic-ai/claude-agent-sdk': 0.3.345(@anthropic-ai/sdk@1.12.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
       '@aws-sdk/client-bedrock-agent-runtime': 3.1185.0
       '@aws-sdk/client-bedrock-runtime': 3.1185.0
       '@aws-sdk/client-s3': 3.1185.0
@@ -6929,7 +6929,7 @@ snapshots:
       '@fal-ai/client': 1.11.0
       '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
       '@modelcontextprotocol/server-filesystem': 2.4.0
-      '@openai/codex-sdk': 0.175.0
+      '@openai/codex-sdk': 0.177.1
       '@opencode-ai/sdk': 1.19.6
       '@smithy/node-http-handler': 4.14.2
       google-auth-library: 11.3.4
@@ -6938,7 +6938,7 @@ snapshots:
       node-sql-parser: 5.4.0
       pdf-parse: 2.4.5
       read-excel-file: 9.3.23
-      sharp: 0.35.6(@types/node@26.6.11)
+      sharp: 0.35.6(@types/node@26.6.12)
     transitivePeerDependencies:
       - '@aws-sdk/client-rds-data'
       - '@aws-sdk/credential-provider-node'
@@ -7132,7 +7132,7 @@ snapshots:
 
   setprototypeof@1.2.0: {}
 
-  sharp@0.35.6(@types/node@26.6.11):
+  sharp@0.35.6(@types/node@26.6.12):
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
@@ -7163,7 +7163,7 @@ snapshots:
       '@img/sharp-win32-arm64': 0.35.6
       '@img/sharp-win32-ia32': 0.35.6
       '@img/sharp-win32-x64': 0.35.6
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
     optional: true
 
   shebang-command@2.0.0:
@@ -7406,23 +7406,23 @@ snapshots:
 
   vary@1.1.2: {}
 
-  vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15):
+  vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15):
     dependencies:
       '@oxc-project/runtime': 0.161.0
       '@oxc-project/types': 0.161.0
       '@oxlint/plugins': 1.96.0
-      '@vitest/browser': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)
-      '@vitest/browser-preview': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)
-      '@vitest/mocker': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
+      '@vitest/browser': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)
+      '@vitest/browser-preview': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)
+      '@vitest/mocker': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
       '@vitest/pretty-format': 5.1.2
       '@vitest/snapshot': 5.1.2
       '@vitest/spy': 5.1.2
       '@vitest/utils': 5.1.2
-      oxfmt: 0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
-      oxlint: 1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
+      oxfmt: 0.81.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
+      oxlint: 1.96.0(vite-plus@1.9.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15))
       tsrs: 7.1.0-beta.tsrs7
-      vite: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)'
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
+      vite: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)'
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
     optionalDependencies:
       '@voidzero-dev/vite-plus-darwin-arm64': 1.9.0
       '@voidzero-dev/vite-plus-darwin-x64': 1.9.0
@@ -7468,10 +7468,10 @@ snapshots:
       - vue-tsc
       - yaml
 
-  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
+      '@vitest/mocker': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -7482,12 +7482,12 @@ snapshots:
       tinybench: 6.2.5
       tinyexec: 1.5.0
       tinyglobby: 0.2.17
-      vite: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)'
+      vite: '@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15)'
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
-      '@types/node': 26.6.11
-      '@vitest/browser-preview': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)
+      '@types/node': 26.6.12
+      '@vitest/browser-preview': 5.1.2(@voidzero-dev/vite-plus-core@8.4.0(@types/node@26.6.12)(esbuild@0.28.2)(tsrs@7.1.0-beta.tsrs7)(tsx@4.23.15))(vitest@5.1.2)
       '@vitest/ui': 5.1.2(vitest@5.1.2)
     transitivePeerDependencies:
       - msw
