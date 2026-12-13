@@ -103,9 +103,9 @@ fixtures small enough that the deliverable fits.
 ## Hidden skills
 
 A skill with `disable-model-invocation: true` is invoke-only. The eval copy has
-the flag stripped, and the task gains a leading
-`Use the <skill> skill for this task.` The eval then measures behavior when
-invoked.
+the flag stripped. The prompt names the skill and points to its installed
+`SKILL.md` relative to the working directory. This measures behavior when
+invoked. Controls get the original task without the pointer.
 
 ## The workdir
 
