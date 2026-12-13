@@ -6,8 +6,8 @@ allowBuilds:
   onnxruntime-node: false
   sharp: false
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
-  vite-plus: 1.9.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite-plus: 1.10.0
 ignoredOptionalDependencies:
   # promptfoo security-scan path; skillcheck never runs it. Its extract-zip has no patch for
   # GHSA-jmr9-qjv8-65gv, GHSA-7pqw-9j4j-h8q3. Drop once a patched extract-zip ships.
