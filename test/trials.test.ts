@@ -854,7 +854,20 @@ test("control: installs no skill, drops the hidden invocation, never requires sk
     const workdir = controlConfig.providers[0].config.working_dir;
     assert.equal(fs.existsSync(path.join(workdir, ".claude")), false);
     assert.ok(fs.existsSync(path.join(workdir, "note.md")));
-    assert.match(skillConfig.tests[0].vars.task, /^Use the demo skill for this task\./);
+
+    for (const harness of ["claude", "codex", "grok"] as const) {
+      const installed =
+        harness === "claude" ? withSkill : generateRun(scenarioDir, { ...base, harness }, paths);
+
+      const config = parseJsonFile(installed.configPath);
+      const { task, workdir: cwd } = config.tests[0].vars;
+      const entry = task.match(/\.(?:agents|grok|claude)\/skills\/demo\/SKILL\.md/)?.[0];
+      assert.ok(entry, harness);
+      assert.ok(fs.existsSync(path.join(cwd, entry)));
+      assert.equal(task.endsWith(controlConfig.tests[0].vars.task), true);
+      assert.ok(!controlConfig.tests[0].vars.task.includes(entry));
+    }
+
     assert.doesNotMatch(controlConfig.tests[0].vars.task, /Use the demo skill/);
     assert.deepEqual(skillConfig.providers[0].config.skills, ["demo"]);
     assert.equal("skills" in controlConfig.providers[0].config, false);

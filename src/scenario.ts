@@ -29,7 +29,7 @@ export interface Scenario {
   name: string;
   skillDir: string;
   alternatives: Array<string>;
-  prompt: string;
+  hidden: boolean;
   task: string;
   files: Array<{ name: string; content: string }>;
   criteria: Criteria;
@@ -93,15 +93,13 @@ export function loadScenario(scenarioDir: string): Scenario {
     return `(Input file \`${name.trim()}\` is available in your working directory.)`;
   });
 
-  const prompt = hidden ? `Use the ${skill} skill for this task.\n\n${task}` : task;
-
   return {
     skill,
     scenario,
     name: `${skill}--${scenario}`,
     skillDir,
     alternatives,
-    prompt,
+    hidden,
     task,
     files,
     criteria,
@@ -372,6 +370,12 @@ function skillMarkdown(dir: string): Array<string> {
 
 const RESERVED = new Set([".claude", ".agents", ".grok", "node_modules"]);
 
+const skillRoots = {
+  claude: [".claude"],
+  codex: [".agents", ".claude"],
+  grok: [".grok"],
+} as const;
+
 export function materialize(
   s: Scenario,
   runDir: string,
@@ -411,13 +415,7 @@ export function materialize(
     fs.writeFileSync(dest, content);
   }
 
-  const roots = control
-    ? []
-    : harness === "codex"
-      ? [".claude", ".agents"]
-      : harness === "grok"
-        ? [".grok"]
-        : [".claude"];
+  const roots = control ? [] : skillRoots[harness];
 
   const skillsRoot = path.dirname(s.skillDir);
 
@@ -613,7 +611,10 @@ export function buildConfig(
       description: s.criteria.context,
       providers: [trialLabel(i)],
       vars: {
-        task: opts.control ? s.task : s.prompt,
+        task:
+          s.hidden && !opts.control
+            ? `Use the ${s.skill} skill for this task. Read ${skillRoots[opts.harness][0]}/skills/${s.skill}/SKILL.md in the working directory.\n\n${s.task}`
+            : s.task,
         workdir: t.workdir,
         manifest: t.manifestPath,
       },
