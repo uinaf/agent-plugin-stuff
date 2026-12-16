@@ -29,11 +29,6 @@ function createCleanPlugin(dir: string): void {
   writeFile(dir, "plugin.json", JSON.stringify({ name: "demo", description: "Demo plugin" }));
   writeFile(
     dir,
-    ".cursor-plugin/plugin.json",
-    JSON.stringify({ name: "demo", description: "Demo plugin", rules: ["rules/style.mdc"] }),
-  );
-  writeFile(
-    dir,
     ".claude-plugin/plugin.json",
     JSON.stringify({ name: "demo", description: "Demo plugin" }),
   );
@@ -55,8 +50,7 @@ function createCleanPlugin(dir: string): void {
       },
     }),
   );
-  writeFile(dir, "rules/style.md", body);
-  writeFile(dir, "rules/style.mdc", `---\ndescription: Style\nalwaysApply: true\n---\n\n${body}`);
+  writeFile(dir, "rules/style.md", `---\ntrigger: always_on\n---\n\n${body}`);
   writeFile(
     dir,
     "skills/hello/SKILL.md",
@@ -68,11 +62,35 @@ test("lintPlugin: clean multi-harness plugin passes all checks", () => {
   withTempDir((dir) => {
     createCleanPlugin(dir);
 
+    const clean = { errors: [], skillsCount: 1, rulesCount: 1, manifestsCount: 2, mcpCount: 2 };
+
+    assert.deepEqual(lintPlugin(dir), clean);
+    assert.deepEqual(lintPlugin(dir, { alwaysOn: true }), clean);
+  });
+});
+
+test("lintPlugin: rejects a .cursor-plugin manifest and .mdc rules", () => {
+  withTempDir((dir) => {
+    createCleanPlugin(dir);
+    writeFile(
+      dir,
+      ".cursor-plugin/plugin.json",
+      JSON.stringify({ name: "other", description: "Other", rules: ["rules/style.mdc"] }),
+    );
+    writeFile(
+      dir,
+      "rules/style.mdc",
+      "---\ndescription: Style\nalwaysApply: true\n---\n\nStyle.\n",
+    );
+
     assert.deepEqual(lintPlugin(dir), {
-      errors: [],
+      errors: [
+        ".cursor-plugin/plugin.json: unsupported manifest; delete it",
+        "rules/style.mdc: .mdc rules are unsupported; keep the rule in rules/style.md and delete this file",
+      ],
       skillsCount: 1,
       rulesCount: 1,
-      manifestsCount: 3,
+      manifestsCount: 2,
       mcpCount: 2,
     });
   });
@@ -148,12 +166,26 @@ test("plugincheck CLI exits 0 on clean plugin and 1 on broken plugin", () => {
     assert.equal(ok.status, 0, ok.stderr);
     assert.match(
       ok.stdout,
-      /plugin lint: 1 skill\(s\), 1 rule\(s\), 3 manifest\(s\), 2 mcp config\(s\) clean/,
+      /plugin lint: 1 skill\(s\), 1 rule\(s\), 2 manifest\(s\), 2 mcp config\(s\) clean/,
     );
 
     writeFile(dir, ".mcp.json", JSON.stringify({ mcpServers: {} }));
     const bad = spawnSync(process.execPath, [bin, "lint", "--root", dir], { encoding: "utf8" });
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /mcpServers keys/);
+  });
+});
+
+test("plugincheck CLI applies --always-on", () => {
+  withTempDir((dir) => {
+    createCleanPlugin(dir);
+    writeFile(dir, "rules/style.md", "---\ntrigger: manual\n---\n\nStyle.\n");
+
+    const loose = spawnSync(process.execPath, [bin, dir], { encoding: "utf8" });
+    assert.equal(loose.status, 0, loose.stderr);
+
+    const strict = spawnSync(process.execPath, [bin, dir, "--always-on"], { encoding: "utf8" });
+    assert.equal(strict.status, 1);
+    assert.match(strict.stderr, /rules\/style\.md: trigger must be always_on/);
   });
 });

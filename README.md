@@ -20,8 +20,8 @@ no install scripts. Evals need optional peers ([adoption](docs/adoption.md)).
 
 ```sh
 plugincheck                                  # skills + rules + manifests + MCP parity
-rulecheck                                    # rules/*.md <-> *.mdc parity + Cursor manifest
-plugincheck --always-on                      # also require every rule to load always-on
+rulecheck                                    # rules/*.md frontmatter + links
+plugincheck --always-on                      # also require trigger: always_on on every rule
 skillcheck lint                              # skills + eval scenarios only
 skillcheck run skills/wat/evals/basic        # one scenario, graded end to end
 skillcheck sweep --trials 3                  # every scenario, three trials each
@@ -37,10 +37,9 @@ the current directory.
 
 ```text
 <root>/plugin.json                                   manifest checked by plugincheck
-<root>/.cursor-plugin/plugin.json                    manifest + rules registration
 <root>/.claude-plugin/plugin.json                    manifest name/description parity
 <root>/mcp.json, .mcp.json, mcp_config.json          MCP server parity
-<root>/rules/<rule>.md, <rule>.mdc                   rule parity + frontmatter
+<root>/rules/<rule>.md                               rule frontmatter + links
 <root>/skills/<skill>/SKILL.md                       linted
 <root>/skills/<skill>/evals/<scenario>/task.md       the problem + input files
 <root>/skills/<skill>/evals/<scenario>/criteria.json the weighted checklist
