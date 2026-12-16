@@ -4,7 +4,7 @@ import { lintSkills } from "./lint.ts";
 import { lintRules } from "./rules.ts";
 import type { RuleLintOptions } from "./rules.ts";
 
-const MANIFEST_PATHS = ["plugin.json", ".cursor-plugin/plugin.json", ".claude-plugin/plugin.json"];
+const MANIFEST_PATHS = ["plugin.json", ".claude-plugin/plugin.json"];
 
 const MCP_PATHS = ["mcp.json", ".mcp.json", "mcp_config.json"];
 

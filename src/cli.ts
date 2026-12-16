@@ -818,7 +818,7 @@ function cmdSweep(argv: Array<string>): void {
 export interface ScorecardEntry extends TrialStats, RunConfig {
   skill: string;
   scenario: string;
-  harness: Harness | "cursor";
+  harness: Harness;
   variant?: Variant;
   skills_tree_sha: string;
   latency_ms: number;
@@ -875,12 +875,12 @@ function resultIdentity(file: string, dir: string): Identity {
   const unsuffixed = base.replace(/--control$/, "");
   const variant: Variant = unsuffixed !== base && unsuffixed.includes("--") ? "control" : "skill";
   const stem = variant === "control" ? unsuffixed : base;
-  const suffix = stem.match(/--(codex|grok|cursor)$/);
+  const suffix = stem.match(/--(codex|grok)$/);
 
   const harness: ScorecardEntry["harness"] =
     suffix === null ? "claude" : (suffix[1] as ScorecardEntry["harness"]);
 
-  const [skill, ...rest] = stem.replace(/--(codex|grok|cursor)$/, "").split("--");
+  const [skill, ...rest] = stem.replace(/--(codex|grok)$/, "").split("--");
 
   return { skill: decodePart(skill), scenario: decodePart(rest.join("--")), harness, variant };
 }
@@ -925,12 +925,6 @@ export function reduceResults(
 
     if (identity !== undefined && identity.scenario !== "" && !isLive(live, identity)) {
       retired.add(entryKey(identity));
-      continue;
-    }
-
-    if (f.endsWith("--cursor.json")) {
-      console.error(`skipping ${f}: Cursor harness is retired`);
-      skipped.push(f);
       continue;
     }
 
