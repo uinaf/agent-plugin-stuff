@@ -592,6 +592,67 @@ syncBuiltinESMExports();
   }
 });
 
+test("OpenRouter judges refuse host runs before starting a subject", () => {
+  assert.throws(() => parseArgs(["--judge", "a", "--judge", "b"]), /only be specified once/);
+  assert.throws(() => parseArgs(["--judge=other"]), /unknown flag/);
+
+  const result = runCli(["run", scenario, "--judge", "openrouter:anthropic/claude-opus-5.5"], {
+    SKILLCHECK_ISOLATED: "0",
+  });
+
+  assert.equal(result.rc, 1);
+  assert.match(result.stderr, /require the isolated image/);
+});
+
+test("OpenRouter effort reaches the judge and survives result recovery for both subjects", () => {
+  const dir = tmp("openrouter");
+  const judgeModel = "openrouter:anthropic/claude-opus-5.5";
+
+  try {
+    for (const harness of ["claude", "codex"] as const) {
+      const run = generate(dir, { harness, judgeModel, judgeEffort: "high" });
+      const config = JSON.parse(fs.readFileSync(run.configPath, "utf8"));
+      assert.deepEqual(config.defaultTest.options.provider, {
+        id: "file:///usr/local/lib/node_modules/@uinaf/agent-plugin-stuff/openrouter.mjs",
+        config: { model: judgeModel, passthrough: { reasoning: { effort: "high" } } },
+      });
+      assert.doesNotMatch(JSON.stringify(config.providers), /openrouter:|OPENROUTER_API_KEY/);
+      fs.writeFileSync(
+        path.join(dir, "demo--basic.json"),
+        JSON.stringify({ results: { results: [row(0.9, true)] }, config }),
+      );
+      const [entry] = reduceResults(dir, false).entries;
+      assert.deepEqual([entry.judge_model, entry.judge_effort], [judgeModel, "high"]);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("subject wrapper drops the judge key before switching users", () => {
+  const dir = tmp("wrapper");
+
+  try {
+    fs.writeFileSync(
+      path.join(dir, "setpriv"),
+      '#!/bin/sh\n[ -z "${OPENROUTER_API_KEY+x}" ] && [ "$ANTHROPIC_AUTH_TOKEN" = subject ]\n',
+      { mode: 0o755 },
+    );
+
+    const child = spawnSync("sh", [path.join(here, "../container/agent-wrapper.sh")], {
+      env: {
+        PATH: `${dir}:/usr/bin:/bin`,
+        OPENROUTER_API_KEY: "judge",
+        ANTHROPIC_AUTH_TOKEN: "subject",
+      },
+    });
+
+    assert.equal(child.status, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("generateRun: a Claude judge carries its effort on both Anthropic paths", () => {
   const dir = tmp("judge-effort");
   const saved = process.env.ANTHROPIC_API_KEY;
