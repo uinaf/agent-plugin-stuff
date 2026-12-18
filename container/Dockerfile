@@ -25,9 +25,14 @@ RUN root="$(npm root --global)" arch="$(node -p process.arch)" \
 COPY agent-wrapper.sh /usr/local/libexec/skillcheck/agent-wrapper.sh
 RUN find "$(npm root --global)" -type f \( -path "*/codex-linux-*/bin/codex" -o -path "*/claude-agent-sdk-linux-*/claude" \) \
     -exec sh -c 'mv "$1" "$1.real" && cp /usr/local/libexec/skillcheck/agent-wrapper.sh "$1" && chmod 755 "$1"' _ {} \; \
-  && test "$(find "$(npm root --global)" -name "*.real" | wc -l)" -gt 0
+  && test -n "$(find "$(npm root --global)" -path "*/codex-linux-*/bin/codex.real" -print -quit)" \
+  && test -n "$(find "$(npm root --global)" -path "*/claude-agent-sdk-linux-*/claude.real" -print -quit)"
 
-RUN useradd --create-home --uid 1002 agent \
+COPY openrouter-judge.sh /usr/local/bin/skillcheck-openrouter
+COPY openrouter.mjs /usr/local/lib/node_modules/@uinaf/agent-plugin-stuff/openrouter.mjs
+
+RUN chmod 755 /usr/local/bin/skillcheck-openrouter \
+  && useradd --create-home --uid 1002 agent \
   && install -d -m 700 /srv /var/lib/skillcheck/promptfoo \
   && install -d -m 755 /etc/skillcheck/codex \
   && git config --system --add safe.directory '*'

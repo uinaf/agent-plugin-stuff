@@ -569,41 +569,51 @@ export function buildConfig(
     })),
     defaultTest: {
       options: {
-        provider: opts.judgeModel.includes(":")
-          ? opts.judgeEffort === undefined
-            ? opts.judgeModel
-            : { id: opts.judgeModel, config: { reasoning_effort: opts.judgeEffort } }
-          : process.env.ANTHROPIC_API_KEY
+        provider: opts.judgeModel.startsWith("openrouter:")
+          ? {
+              id: "file:///usr/local/lib/node_modules/@uinaf/agent-plugin-stuff/openrouter.mjs",
+              config: {
+                model: opts.judgeModel,
+                ...(opts.judgeEffort
+                  ? { passthrough: { reasoning: { effort: opts.judgeEffort } } }
+                  : {}),
+              },
+            }
+          : opts.judgeModel.includes(":")
             ? opts.judgeEffort === undefined
-              ? `anthropic:messages:${opts.judgeModel}`
+              ? opts.judgeModel
+              : { id: opts.judgeModel, config: { reasoning_effort: opts.judgeEffort } }
+            : process.env.ANTHROPIC_API_KEY
+              ? opts.judgeEffort === undefined
+                ? `anthropic:messages:${opts.judgeModel}`
+                : {
+                    id: `anthropic:messages:${opts.judgeModel}`,
+                    config: { effort: opts.judgeEffort },
+                  }
               : {
-                  id: `anthropic:messages:${opts.judgeModel}`,
-                  config: { effort: opts.judgeEffort },
-                }
-            : {
-                id: "anthropic:claude-agent-sdk",
-                config: {
-                  model: opts.judgeModel,
-                  ...(opts.judgeEffort ? { effort: opts.judgeEffort } : {}),
-                  apiKeyRequired: false,
-                  max_turns: 3,
-                  env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
-                  title: "skillcheck judge",
-                  output_format: {
-                    type: "json_schema",
-                    schema: {
-                      type: "object",
-                      additionalProperties: false,
-                      required: ["reason", "pass", "score"],
-                      properties: {
-                        reason: { type: "string" },
-                        pass: { type: "boolean" },
-                        score: { type: "number", minimum: 0, maximum: 1 },
+                  id: "anthropic:claude-agent-sdk",
+                  config: {
+                    model: opts.judgeModel,
+                    ...(opts.judgeEffort ? { effort: opts.judgeEffort } : {}),
+                    apiKeyRequired: false,
+                    max_turns: 3,
+                    env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+                    title: "skillcheck judge",
+                    output_format: {
+                      type: "json_schema",
+                      schema: {
+                        type: "object",
+                        additionalProperties: false,
+                        required: ["reason", "pass", "score"],
+                        properties: {
+                          reason: { type: "string" },
+                          pass: { type: "boolean" },
+                          score: { type: "number", minimum: 0, maximum: 1 },
+                        },
                       },
                     },
                   },
                 },
-              },
         transform: `file://${paths.transformPath}`,
       },
     },

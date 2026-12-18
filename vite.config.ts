@@ -56,6 +56,7 @@ export default defineConfig({
             "dist/**",
             "src/**",
             "scripts/**",
+            "container/agent-wrapper.sh",
             "test/release-commit.test.ts",
             "test/cli.test.ts",
             "test/grok-provider.test.ts",

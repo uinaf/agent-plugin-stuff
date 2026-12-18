@@ -113,8 +113,15 @@ skillcheck run <scenario-dir> --judge claude-opus-5-5 --judge-effort high --tria
 ```
 
 `--judge-effort` takes `minimal|low|medium|high` for a provider-qualified
-judge (`reasoning_effort`) and `low|medium|high|xhigh|max` for a Claude judge
+judge (`reasoning_effort`, or `reasoning.effort` for OpenRouter) and
+`low|medium|high|xhigh|max` for a bare Claude judge
 (`effort`).
+
+For `--judge openrouter:anthropic/claude-opus-5.5`, use the isolated image
+with Claude or Codex. Set Docker options `-i --entrypoint skillcheck-openrouter`
+and pipe the dedicated judge key as one line on stdin. Keep subject auth
+separate. Only the judge provider reads the key from a root-only directory
+in container memory. Do not pass `OPENROUTER_API_KEY` in the environment.
 
 ## Sweep
 

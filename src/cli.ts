@@ -73,6 +73,10 @@ export function parseArgs(argv: Array<string>): {
         throw new Error(`${a} needs a value`);
       }
 
+      if (a === "--judge" && flags.has(a)) {
+        throw new Error("--judge may only be specified once");
+      }
+
       flags.set(a, v);
     } else if (a === "--all" || a === "--allow-mixed" || a === "--control" || a === "--always-on") {
       flags.set(a, true);
@@ -227,6 +231,18 @@ export function assertUniformConfig(
 }
 
 function ensureEvalPackages(opts: RunOptions): void {
+  if (opts.judgeModel.startsWith("openrouter:")) {
+    if (!isIsolated() || opts.harness === "grok") {
+      fail("OpenRouter judges require the isolated image with Claude or Codex");
+    }
+
+    if (!fs.existsSync("/dev/shm/skillcheck-judge/key")) {
+      fail("missing OpenRouter judge key");
+    }
+  } else if (fs.existsSync("/dev/shm/skillcheck-judge/key")) {
+    fail("the OpenRouter entrypoint requires an OpenRouter judge");
+  }
+
   const missing = requiredEvalPackages(opts, Boolean(process.env.ANTHROPIC_API_KEY)).filter(
     (pkg) => resolvePackageDir(pkg) === undefined,
   );
@@ -627,10 +643,20 @@ export function resultRunConfig(raw: unknown, meta: unknown, harness: string): R
   const agent = r?.config?.providers?.[0]?.config;
   const judge = r?.config?.defaultTest?.options?.provider;
 
-  const judgeConfig = (judge as { config?: { reasoning_effort?: unknown; effort?: unknown } })
-    ?.config;
+  const judgeConfig = (
+    judge as {
+      config?: {
+        reasoning_effort?: unknown;
+        effort?: unknown;
+        passthrough?: { reasoning?: { effort?: unknown } };
+      };
+    } | null
+  )?.config;
 
-  const judgeEffort = judgeConfig?.reasoning_effort ?? judgeConfig?.effort;
+  const judgeEffort =
+    judgeConfig?.reasoning_effort ??
+    judgeConfig?.effort ??
+    judgeConfig?.passthrough?.reasoning?.effort;
 
   return {
     agent_model: typeof agent?.model === "string" ? agent.model : `${harness}-default`,
