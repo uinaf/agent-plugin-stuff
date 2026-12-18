@@ -80,10 +80,18 @@ export default defineConfig({
         command: "vp test run test/consumer.test.ts",
         dependsOn: ["pack"],
       },
+      "node-pin": {
+        cache: {
+          ...stableShell,
+          input: [".node-version", "container/Dockerfile", "scripts/check-node-pin.ts"],
+          output: [],
+        },
+        command: "node scripts/check-node-pin.ts",
+      },
       ready: {
         cache: false,
         command: 'node -e ""',
-        dependsOn: ["consumer", "format", "lint", "test"],
+        dependsOn: ["consumer", "format", "lint", "node-pin", "test"],
       },
     },
   },
