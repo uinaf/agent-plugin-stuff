@@ -449,6 +449,7 @@ function gitRoot(): string {
     recursive: true,
   });
   execFileSync("git", ["init", "--quiet", root]);
+  execFileSync("git", ["add", "skills"], { cwd: root });
   execFileSync(
     "git",
     [
@@ -542,7 +543,6 @@ test("sweep: skips a result from the same configuration and reruns a changed one
   try {
     const { results } = stateDirs(root);
     fs.mkdirSync(results, { recursive: true });
-    writeGraded(results, "demo--basic", { agent_effort: null, trials: 1 });
     const fake = path.join(root, "fake-promptfoo.mjs");
     fs.writeFileSync(
       fake,
@@ -567,9 +567,43 @@ syncBuiltinESMExports();
         encoding: "utf8",
       });
 
+    const initial = sweep();
+    assert.equal(initial.status, 0, initial.stderr);
+    assert.match(initial.stdout, /PASS {2}demo--basic/);
+
     const same = sweep();
     assert.equal(same.status, 0, same.stderr);
     assert.match(same.stdout, /SKIP {2}demo--basic/);
+
+    const skill = path.join(root, "skills/demo/SKILL.md");
+    fs.appendFileSync(skill, "\nChanged instructions.\n");
+    const dirty = sweep();
+    assert.equal(dirty.status, 0, dirty.stderr);
+    assert.match(dirty.stdout, /PASS {2}demo--basic/);
+    execFileSync("git", ["restore", "skills/demo/SKILL.md"], { cwd: root });
+    assert.match(sweep().stdout, /PASS {2}demo--basic/);
+    fs.appendFileSync(skill, "\nChanged instructions.\n");
+
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--quiet",
+        "-am",
+        "update skill",
+      ],
+      { cwd: root },
+    );
+    const revised = sweep();
+    assert.equal(revised.status, 0, revised.stderr);
+    assert.match(revised.stdout, /PASS {2}demo--basic/);
+    assert.match(sweep().stdout, /SKIP {2}demo--basic/);
 
     const metaFile = path.join(results, "demo--basic.meta.json");
     const online = JSON.parse(fs.readFileSync(metaFile, "utf8"));

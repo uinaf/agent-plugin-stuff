@@ -490,6 +490,15 @@ function gitHead(root: string): string {
   return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
 }
 
+function cleanRevision(root: string): string | undefined {
+  const changes = execFileSync("git", ["status", "--porcelain", "--", "skills", "cli"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+
+  return changes === "" ? gitHead(root) : undefined;
+}
+
 function metaPath(resultPath: string): string {
   return resultPath.replace(/\.json$/, ".meta.json");
 }
@@ -514,6 +523,7 @@ export function ensurePrivateDir(dir: string): void {
 }
 
 function runScenario(scenarioDir: string, opts: RunOptions, root: string): RunOutcome {
+  const revision = cleanRevision(root);
   const dirs = stateDirs(root);
   ensurePrivateDir(dirs.scratch);
 
@@ -587,6 +597,7 @@ function runScenario(scenarioDir: string, opts: RunOptions, root: string): RunOu
     JSON.stringify(
       {
         skills_tree_sha: sha,
+        clean_source: revision === sha && cleanRevision(root) === sha,
         ...identity,
         ...runConfigOf(opts),
         aggregate: outcome.stats,
@@ -807,17 +818,29 @@ function cmdSweep(argv: Array<string>): void {
 
     if (!all && fs.existsSync(resultPath) && !fs.existsSync(attemptPath(resultPath))) {
       const raw = readJson(resultPath);
-      const config = resultRunConfig(raw, readJson(metaPath(resultPath)), opts.harness);
+      const meta = readJson(metaPath(resultPath));
+      const config = resultRunConfig(raw, meta, opts.harness);
       const graded = !("error" in classifyResult(raw, config.trials));
 
-      if (graded && configKey(config) === wanted) {
+      const sameSource =
+        typeof meta === "object" &&
+        meta !== null &&
+        "clean_source" in meta &&
+        meta.clean_source === true &&
+        "skills_tree_sha" in meta &&
+        typeof meta.skills_tree_sha === "string" &&
+        meta.skills_tree_sha === cleanRevision(root);
+
+      if (graded && sameSource && configKey(config) === wanted) {
         skipped++;
         console.log(`SKIP  ${name} (results exist; use --all to rerun)`);
         continue;
       }
 
       if (graded) {
-        console.log(`RERUN ${name} (results used ${describeConfig(config)})`);
+        console.log(
+          `RERUN ${name} (results used ${describeConfig(config)})${sameSource ? "" : " — source changed or unverified"}`,
+        );
       }
     }
 

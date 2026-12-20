@@ -135,8 +135,9 @@ Runs every scenario under `<root>/skills/*/evals/*` and
 anything failed, else 0.
 
 - A scenario is skipped only when its completed result used the same agent
-  model and effort, judge model and effort, and trial count. Others rerun as
-  `RERUN`.
+  model and effort, judge model and effort, trial count, access and isolation.
+  Reuse also requires the same Git commit and clean `skills/` and `cli/`
+  trees. Older results without a clean-source check rerun once.
 - `EVALS_CONCURRENCY` (default 4) parallelizes the trials of one scenario. To
   spread scenarios, start several `skillcheck run` processes.
 - A gateway transport drop surfaces as an ERROR, not a graded FAIL. Rerun
