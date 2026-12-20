@@ -543,7 +543,7 @@ test("summarize: refuses to merge runs with different agent effort or trials", (
   }
 });
 
-function fakeSweep(root: string) {
+function fakeSweep(root: string, env = process.env) {
   const fake = path.join(root, "fake-promptfoo.mjs");
   fs.writeFileSync(
     fake,
@@ -575,8 +575,34 @@ syncBuiltinESMExports();
   return (...args: Array<string>) =>
     spawnSync(process.execPath, ["--import", preload, cli, "sweep", "--root", root, ...args], {
       encoding: "utf8",
+      env,
     });
 }
+
+test("sweep: a parent repository cannot hide edits under --root", () => {
+  const root = gitRoot();
+  const parent = gitRoot(true);
+
+  try {
+    const sweep = fakeSweep(root, {
+      ...process.env,
+      GIT_DIR: path.join(parent, ".git"),
+      GIT_WORK_TREE: parent,
+    });
+
+    assert.equal(sweep().status, 0);
+    assert.match(sweep().stdout, /SKIP {2}demo--basic/);
+    fs.appendFileSync(path.join(root, "skills/demo/SKILL.md"), "\nChanged instructions.\n");
+    fs.writeFileSync(path.join(root, "fail-basic"), "");
+    const changed = sweep();
+    assert.match(changed.stdout, /FAIL {2}demo--basic/);
+    assert.equal(changed.status, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(parent, { recursive: true, force: true });
+    fs.rmSync(stateDirs(root).scratch, { recursive: true, force: true });
+  }
+});
 
 test("sweep: resuming an interrupted sweep retains a completed failure", () => {
   const root = gitRoot(true);

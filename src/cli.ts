@@ -486,15 +486,30 @@ export function formatStats(s: TrialStats): string {
   ].join(" ");
 }
 
+let repositoryVariables: Array<string> | undefined;
+
+function sourceGit(root: string, args: Array<string>): string {
+  const env = { ...process.env };
+  repositoryVariables ??= execFileSync("git", ["rev-parse", "--local-env-vars"], {
+    cwd: root,
+    encoding: "utf8",
+  })
+    .trim()
+    .split(/\r?\n/);
+
+  for (const key of repositoryVariables) {
+    delete env[key];
+  }
+
+  return execFileSync("git", args, { cwd: root, env, encoding: "utf8" }).trim();
+}
+
 function gitHead(root: string): string {
-  return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+  return sourceGit(root, ["rev-parse", "HEAD"]);
 }
 
 function cleanRevision(root: string): string | undefined {
-  const changes = execFileSync("git", ["status", "--porcelain", "--", "skills", "cli"], {
-    cwd: root,
-    encoding: "utf8",
-  });
+  const changes = sourceGit(root, ["status", "--porcelain", "--", "skills", "cli"]);
 
   return changes === "" ? gitHead(root) : undefined;
 }
