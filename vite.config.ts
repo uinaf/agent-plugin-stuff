@@ -134,8 +134,14 @@ export default defineConfig({
       "typescript/no-unsafe-member-access": "off",
       "typescript/no-unsafe-type-assertion": "off",
       "typescript/no-unsafe-assignment": "off",
-      "typescript/no-unsafe-call": "off",
+      "typescript/no-unsafe-call": "error",
     },
+    overrides: [
+      {
+        files: ["test/trials.test.ts"],
+        rules: { "typescript/no-unsafe-call": "off" },
+      },
+    ],
     options: { typeAware: true, typeCheck: true },
   },
 
