@@ -50,7 +50,7 @@ function createCleanPlugin(dir: string): void {
       },
     }),
   );
-  writeFile(dir, "rules/style.md", `---\ntrigger: always_on\n---\n\n${body}`);
+  writeFile(dir, "rules/style.md", body);
   writeFile(
     dir,
     "skills/hello/SKILL.md",
@@ -65,7 +65,6 @@ test("lintPlugin: clean multi-harness plugin passes all checks", () => {
     const clean = { errors: [], skillsCount: 1, rulesCount: 1, manifestsCount: 2, mcpCount: 2 };
 
     assert.deepEqual(lintPlugin(dir), clean);
-    assert.deepEqual(lintPlugin(dir, { alwaysOn: true }), clean);
   });
 });
 
@@ -173,19 +172,5 @@ test("plugincheck CLI exits 0 on clean plugin and 1 on broken plugin", () => {
     const bad = spawnSync(process.execPath, [bin, "lint", "--root", dir], { encoding: "utf8" });
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /mcpServers keys/);
-  });
-});
-
-test("plugincheck CLI applies --always-on", () => {
-  withTempDir((dir) => {
-    createCleanPlugin(dir);
-    writeFile(dir, "rules/style.md", "---\ntrigger: manual\n---\n\nStyle.\n");
-
-    const loose = spawnSync(process.execPath, [bin, dir], { encoding: "utf8" });
-    assert.equal(loose.status, 0, loose.stderr);
-
-    const strict = spawnSync(process.execPath, [bin, dir, "--always-on"], { encoding: "utf8" });
-    assert.equal(strict.status, 1);
-    assert.match(strict.stderr, /rules\/style\.md: trigger must be always_on/);
   });
 });

@@ -78,7 +78,7 @@ export function parseArgs(argv: Array<string>): {
       }
 
       flags.set(a, v);
-    } else if (a === "--all" || a === "--allow-mixed" || a === "--control" || a === "--always-on") {
+    } else if (a === "--all" || a === "--allow-mixed" || a === "--control") {
       flags.set(a, true);
     } else {
       throw new Error(`unknown flag: ${a}`);
