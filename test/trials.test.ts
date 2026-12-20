@@ -443,11 +443,17 @@ test(
   },
 );
 
-function gitRoot(): string {
+function gitRoot(secondScenario = false): string {
   const root = tmp("summary-config");
   fs.cpSync(path.join(here, "fixtures", "clean", "skills"), path.join(root, "skills"), {
     recursive: true,
   });
+
+  if (secondScenario) {
+    const evals = path.join(root, "skills/demo/evals");
+    fs.cpSync(path.join(evals, "basic"), path.join(evals, "second"), { recursive: true });
+  }
+
   execFileSync("git", ["init", "--quiet", root]);
   execFileSync("git", ["add", "skills"], { cwd: root });
   execFileSync(
@@ -537,35 +543,77 @@ test("summarize: refuses to merge runs with different agent effort or trials", (
   }
 });
 
+function fakeSweep(root: string) {
+  const fake = path.join(root, "fake-promptfoo.mjs");
+  fs.writeFileSync(
+    fake,
+    `import fs from "node:fs";
+const out = process.argv[process.argv.indexOf("-o") + 1];
+const fail = out.endsWith("demo--basic.json") && fs.existsSync(${JSON.stringify(path.join(root, "fail-basic"))});
+const result = fail ? ${JSON.stringify(row(0.2, true))} : ${JSON.stringify(row(0.95, true))};
+fs.writeFileSync(out, JSON.stringify({ results: { results: [result] } }));
+`,
+  );
+  const preload = path.join(root, "preload.mjs");
+  fs.writeFileSync(
+    preload,
+    `import cp from "node:child_process";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const spawn = cp.spawnSync;
+cp.spawnSync = (command, args, options) => {
+  const result = spawn(command, [${JSON.stringify(fake)}, ...args.slice(1)], options);
+  if (args.at(-1).endsWith("demo--second.json") && fs.existsSync(${JSON.stringify(path.join(root, "interrupt"))})) {
+    process.kill(process.pid, "SIGKILL");
+  }
+  return result;
+};
+syncBuiltinESMExports();
+`,
+  );
+
+  return (...args: Array<string>) =>
+    spawnSync(process.execPath, ["--import", preload, cli, "sweep", "--root", root, ...args], {
+      encoding: "utf8",
+    });
+}
+
+test("sweep: resuming an interrupted sweep retains a completed failure", () => {
+  const root = gitRoot(true);
+
+  try {
+    const sweep = fakeSweep(root);
+    fs.writeFileSync(path.join(root, "fail-basic"), "");
+    fs.writeFileSync(path.join(root, "interrupt"), "");
+    const first = sweep();
+    assert.equal(first.signal, "SIGKILL", first.stderr);
+    assert.match(first.stdout, /FAIL {2}demo--basic/);
+    const attempt = path.join(stateDirs(root).results, "demo--second.json.attempt");
+    assert.ok(fs.existsSync(attempt));
+    fs.rmSync(path.join(root, "interrupt"));
+    fs.rmSync(path.join(root, "fail-basic"));
+    const resumed = sweep();
+    assert.match(resumed.stdout, /SKIP {2}demo--basic \(cached FAIL/);
+    assert.match(resumed.stdout, /PASS {2}demo--second/);
+    assert.match(resumed.stdout, /1 passed, 1 failed, 0 errored \(1 reused\)/);
+    assert.ok(!fs.existsSync(attempt));
+    assert.equal(resumed.status, 1, resumed.stdout);
+    const cached = sweep();
+    assert.equal(cached.status, 1);
+    assert.match(cached.stdout, /1 passed, 1 failed, 0 errored \(2 reused\)/);
+    assert.equal(sweep("--all").status, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(stateDirs(root).scratch, { recursive: true, force: true });
+  }
+});
+
 test("sweep: skips a result from the same configuration and reruns a changed one", () => {
   const root = gitRoot();
 
   try {
     const { results } = stateDirs(root);
-    fs.mkdirSync(results, { recursive: true });
-    const fake = path.join(root, "fake-promptfoo.mjs");
-    fs.writeFileSync(
-      fake,
-      `import fs from "node:fs";
-const out = process.argv[process.argv.indexOf("-o") + 1];
-fs.writeFileSync(out, JSON.stringify({ results: { results: [${JSON.stringify(row(0.95, true))}] } }));
-`,
-    );
-    const preload = path.join(root, "preload.mjs");
-    fs.writeFileSync(
-      preload,
-      `import cp from "node:child_process";
-import { syncBuiltinESMExports } from "node:module";
-const spawn = cp.spawnSync;
-cp.spawnSync = (command, args, options) => spawn(command, [${JSON.stringify(fake)}, ...args.slice(1)], options);
-syncBuiltinESMExports();
-`,
-    );
-
-    const sweep = (...args: Array<string>) =>
-      spawnSync(process.execPath, ["--import", preload, cli, "sweep", "--root", root, ...args], {
-        encoding: "utf8",
-      });
+    const sweep = fakeSweep(root);
 
     const initial = sweep();
     assert.equal(initial.status, 0, initial.stderr);

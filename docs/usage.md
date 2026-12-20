@@ -132,7 +132,8 @@ skillcheck sweep --all     # rerun everything
 
 Runs every scenario under `<root>/skills/*/evals/*` and
 `<root>/cli/*/skills/*/evals/*` sequentially. Exit 2 if anything errored, 1 if
-anything failed, else 0.
+anything failed, else 0. Reused grades count toward the totals and exit code.
+Use `--all` to replace them.
 
 - A scenario is skipped only when its completed result used the same agent
   model and effort, judge model and effort, trial count, access and isolation.

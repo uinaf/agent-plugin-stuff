@@ -820,7 +820,7 @@ function cmdSweep(argv: Array<string>): void {
       const raw = readJson(resultPath);
       const meta = readJson(metaPath(resultPath));
       const config = resultRunConfig(raw, meta, opts.harness);
-      const graded = !("error" in classifyResult(raw, config.trials));
+      const verdict = classifyResult(raw, config.trials);
 
       const sameSource =
         typeof meta === "object" &&
@@ -831,13 +831,21 @@ function cmdSweep(argv: Array<string>): void {
         typeof meta.skills_tree_sha === "string" &&
         meta.skills_tree_sha === cleanRevision(root);
 
-      if (graded && sameSource && configKey(config) === wanted) {
+      if ("trials" in verdict && sameSource && configKey(config) === wanted) {
+        const stats = aggregateTrials(verdict.trials);
+
+        if (stats.pass) {
+          passed++;
+        } else {
+          failed++;
+        }
+
         skipped++;
-        console.log(`SKIP  ${name} (results exist; use --all to rerun)`);
+        console.log(`SKIP  ${name} (cached ${stats.pass ? "PASS" : "FAIL"}; use --all to rerun)`);
         continue;
       }
 
-      if (graded) {
+      if ("trials" in verdict) {
         console.log(
           `RERUN ${name} (results used ${describeConfig(config)})${sameSource ? "" : " — source changed or unverified"}`,
         );
@@ -859,7 +867,7 @@ function cmdSweep(argv: Array<string>): void {
   }
 
   console.log(
-    `\nsweep: ${passed} passed, ${failed} failed, ${errored} errored, ${skipped} skipped`,
+    `\nsweep: ${passed} passed, ${failed} failed, ${errored} errored (${skipped} reused)`,
   );
   process.exit(errored > 0 ? 2 : failed > 0 ? 1 : 0);
 }
