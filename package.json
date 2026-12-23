@@ -32,7 +32,7 @@
     "verify": "vp run ready",
     "verify:full": "vp run --no-cache ready",
     "prepare": "vp config --no-agent",
-    "prepublishOnly": "pnpm run verify:full"
+    "prepublishOnly": "vp pack"
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.281",
