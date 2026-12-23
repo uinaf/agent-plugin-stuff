@@ -56,6 +56,7 @@ CLI it documents.
 | [Scenarios](docs/scenarios.md)                                                                 | Writing an eval scenario              |
 | [Adoption](docs/adoption.md)                                                                   | Wiring the lint into another repo     |
 | [Contributing](CONTRIBUTING.md)                                                                | Local setup and the verify gate       |
+| [Releasing](docs/releasing.md)                                                                 | Recovering a failed release           |
 | [Skill quality](https://github.com/uinaf/ffss/blob/main/skills/slopaudit/references/skills.md) | Writing and auditing the skill itself |
 | [Security](https://github.com/uinaf/agent-plugin-stuff/security/policy)                        | Reporting a vulnerability             |
 
