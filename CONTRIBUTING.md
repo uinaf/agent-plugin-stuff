@@ -14,7 +14,7 @@ The install also wires the commit hook.
 
 ```sh
 pnpm run verify        # cached
-pnpm run verify:full   # uncached; what CI and publishing run
+pnpm run verify:full   # uncached; what CI runs
 ```
 
 While iterating:
@@ -30,24 +30,4 @@ and are not part of the gate.
 
 ## Pull requests
 
-Use Conventional Commits; the subject picks the next version through
-semantic-release's commit analyzer ([`.releaserc.json`](.releaserc.json)).
-
-## Releasing
-
-Every push to `main` publishes to npm through `.github/workflows/release.yml`
-and the `release` environment.
-
-- Keep the `release.yml` path and the `release` environment name: npm Trusted
-  Publishing is bound to both. The environment holds `UINAF_CI_APP_CLIENT_ID`
-  and `UINAF_CI_APP_PRIVATE_KEY`; deleting it deletes them.
-- Never move or delete a tag. Consumers still pin legacy git tags, and
-  semantic-release continues from them.
-- If a release fails after GitHub accepts its version commit, finish only the
-  missing publication steps from that commit; never cut another version.
-
-Check the next version without publishing:
-
-```sh
-pnpm dlx semantic-release --dry-run --no-ci
-```
+Use Conventional Commits.
