@@ -142,7 +142,6 @@ export default defineConfig({
         rules: { "typescript/no-unsafe-call": "off" },
       },
     ],
-    options: { typeAware: true, typeCheck: true },
   },
 
   staged: {

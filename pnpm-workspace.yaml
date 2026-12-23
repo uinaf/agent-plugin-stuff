@@ -6,8 +6,8 @@ allowBuilds:
   onnxruntime-node: false
   sharp: false
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
-  vite-plus: 1.10.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.11.1
 ignoredOptionalDependencies:
   # promptfoo security-scan path; skillcheck never runs it. Its extract-zip has no patch for
   # GHSA-jmr9-qjv8-65gv, GHSA-7pqw-9j4j-h8q3. Drop once a patched extract-zip ships.
@@ -41,7 +41,8 @@ overrides:
   "undici@>=8.0.0 <8.12.2:optional": "^8.12.2" # GHSA-xjj6-f33q-929c
   "cross-spawn@>=7.0.0 <7.1.0": "^7.1.0" # GHSA-ghv9-86vm-4v8m
   "ws@>=8.0.0 <8.23.0": "^8.23.0" # GHSA-37g9-w4hg-h9qr
-  "nunjucks@3.2.4>chokidar:peer": "-"
+  # Keep the range in ":peer" selectors: Renovate cannot parse "name:peer".
+  "nunjucks@3.2.4>chokidar@*:peer": "-"
   vite@*: "catalog:"
 minimumReleaseAgeExclude:
   - "@putdotio/*"
