@@ -182,36 +182,48 @@ function writeHome(
   );
 }
 
+function isExecutable(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function opencodeCommand(): string | undefined {
   return (process.env.PATH ?? "")
     .split(path.delimiter)
-    .map((dir) => path.join(dir, "opencode"))
-    .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true);
+    .map((dir) => path.resolve(dir, "opencode"))
+    .find(isExecutable);
 }
 
 const quote = (value: string): string => `'${value.replaceAll("'", String.raw`'\''`)}'`;
 
 // SAFETY: a second OpenCode server on the trial's database resumes the running session, so the agent's own calls get a separate one.
-function writeNestedOpencode(home: string): string {
-  const bin = path.join(home, "bin");
+function writeNestedOpencode(home: string): Array<string> {
   const command = opencodeCommand();
+
+  if (command === undefined) {
+    return [];
+  }
+
+  const bin = path.join(home, "bin");
+  const nested = path.join(home, "nested");
   fs.mkdirSync(bin, { recursive: true });
 
-  if (command !== undefined) {
-    const nested = path.join(home, "nested");
-
-    fs.writeFileSync(
-      path.join(bin, "opencode"),
-      `#!/bin/sh
+  fs.writeFileSync(
+    path.join(bin, "opencode"),
+    `#!/bin/sh
 export XDG_DATA_HOME=${quote(path.join(nested, "data"))}
 export XDG_STATE_HOME=${quote(path.join(nested, "state"))}
 exec ${quote(command)} "$@"
 `,
-      { mode: 0o755 },
-    );
-  }
+    { mode: 0o755 },
+  );
 
-  return bin;
+  return [bin];
 }
 
 const runArgs = (model: string): Array<string> => [
@@ -438,7 +450,7 @@ export default class OpencodeProvider {
     try {
       writeHome(home, provider.providers, role, instructions);
       fs.mkdirSync(workdir, { recursive: true });
-      const nested = isAgent ? [writeNestedOpencode(home)] : [];
+      const tools = [bin ?? [], isAgent ? writeNestedOpencode(home) : []].flat();
 
       if (isAgent) {
         giveToAgent(home);
@@ -447,7 +459,9 @@ export default class OpencodeProvider {
 
       const env = privateEnv(home, tmp);
 
-      env.PATH = [bin ?? [], nested, env.PATH ?? []].flat().join(path.delimiter);
+      if (tools.length > 0) {
+        env.PATH = [...tools, env.PATH ?? []].flat().join(path.delimiter);
+      }
 
       const run = () =>
         this.run({

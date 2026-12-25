@@ -105,6 +105,24 @@ finish();`;
   assert.equal(nested.config, config, "it sees the same models and permissions");
 });
 
+test("opencode is the first executable on PATH, by absolute path", async () => {
+  const real = fakeOpencode(dir, "text(process.argv[1]);finish();");
+  const blocked = path.join(dir, "blocked");
+  fs.mkdirSync(blocked);
+  fs.writeFileSync(path.join(blocked, "opencode"), "", { mode: 0o644 });
+  const relative = path.relative(process.cwd(), path.join(dir, "bin"));
+  const trial = path.join(dir, "trial");
+  fs.mkdirSync(path.join(trial, "workdir"), { recursive: true });
+  vi.stubEnv("PATH", [blocked, relative, real].join(path.delimiter));
+
+  const { error, output } = await new OpencodeProvider({
+    config: { role: "agent", model: AGENT, config: providerConfig(dir), dir: trial },
+  }).callApi("task");
+
+  assert.equal(error, undefined);
+  assert.equal(fs.realpathSync(output ?? ""), fs.realpathSync(path.join(dir, "bin", "opencode")));
+});
+
 test("judge: an empty directory, no tools, plain text, and nothing left behind", async () => {
   const chat = JSON.stringify([
     { role: "system", content: "You grade." },
