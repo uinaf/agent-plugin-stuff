@@ -92,13 +92,14 @@ itself (install, build, test, fetch a public page) are fair to require.
 `type` must be `weighted_checklist` and the checklist non-empty. Every item
 needs a non-empty `name`, a positive `max_score`, and either a `description`
 for the judge or a [command to run](#run). Weights are relative. `skillcheck
-lint` applies these checks and the `skill_use` and `install` rules below.
+lint` applies these checks and the rules for the optional fields below.
 
 Each item becomes one assertion weighted by `max_score`, in an assert-set with
-threshold 0.7, so no single item is a veto. A separate `skill-used` assertion must also
-pass, so good output without loading the skill still fails. A completed `skill`
-call counts as loading, and so does a read or a shell command that printed the
-installed `SKILL.md`. A load inside a subagent does not count.
+threshold 0.7. No single item is a veto unless it is [required](#required). A
+separate `skill-used` assertion must also pass, so good output without loading
+the skill still fails. A completed `skill` call counts as loading, and so does a
+read or a shell command that printed the installed `SKILL.md`. A load inside a
+subagent does not count.
 
 Write descriptions a judge can check against the deliverable: an observable
 property. Weight the items that would make a reviewer reject the
@@ -131,6 +132,18 @@ same answer every time:
   [starting repository](#workdir).
 - To debug a command, run it in the finished workdir: it stays in the scratch
   directory until the next run of the scenario.
+
+### required
+
+`"required": true` makes an item a veto: the trial fails when the item scores
+below 0.7, whatever the total is. Use it for an item that alone makes the result
+wrong, such as a broken build, a deleted user file or a false claim. Leave it out
+where a good result could still miss the item: when everything is required, the
+score no longer says how close a run came.
+
+It works for judged items and commands, and it does not change the score. The
+FAIL line and `required_failed` in the scorecard name the item. promptfoo does
+not know the rule, so `success` in the result file can still be true.
 
 ### skill_use
 

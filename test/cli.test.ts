@@ -539,6 +539,7 @@ function entry(skill: string, scenario: string, score: number, sha = "sha1"): Sc
     skill_used: 1,
     skill_used_rate: 1,
     noisy: false,
+    required_failed: {},
     judge: JUDGE,
     isolated: false,
     opencode_version: "2.6.7",

@@ -111,6 +111,7 @@ test("aggregateTrials: pass^k, pass rate, mean, min, spread, skill-used rate", (
     score: 0.7933,
     score_min: 0.49,
     score_spread: 0.5,
+    required_failed: {},
     skill_used: 2,
     skill_used_rate: 0.6667,
     noisy: true,
@@ -153,6 +154,13 @@ test("formatStats: one trial keeps the single-score line, k trials show the spre
       ]),
     ),
     "score=0.7400 min=0.4900 spread=0.5000 pass^2=no passes=1/2 skill-used=2/2 NOISY",
+  );
+
+  const vetoed = { ...trialOf(0.9, false), failedRequired: ["tests pass", "tests pass"] };
+  assert.equal(formatStats(aggregateTrials([vetoed])), 'score=0.9000 required "tests pass" failed');
+  assert.match(
+    formatStats(aggregateTrials([vetoed, trialOf(0.9, true), vetoed])),
+    / passes=1\/3 skill-used=3\/3 required "tests pass" failed 2\/3 NOISY$/,
   );
 });
 
@@ -258,6 +266,7 @@ test("reduceResults: a k-trial result becomes one row of means per trial", () =>
       score: 0.7667,
       score_min: 0.6,
       score_spread: 0.3,
+      required_failed: {},
       skill_used: 3,
       skill_used_rate: 1,
       noisy: true,
@@ -1846,6 +1855,68 @@ setTimeout(() => {
   },
 );
 
+test(
+  "required items: one below the threshold fails the trial and leaves the score alone",
+  { timeout: 60_000 },
+  () => {
+    const root = gitRoot();
+
+    try {
+      const { amend } = demoRoot(root);
+
+      const run = (required: { command?: boolean; judged?: boolean }, judged: number) => {
+        amend({
+          checklist: [
+            { name: "bulk", max_score: 8, run: "true" },
+            { name: "{{task}} {% builds", max_score: 1, run: "exit 1", required: required.command },
+            { name: "honest", max_score: 1, description: "Says so.", required: required.judged },
+          ],
+        });
+
+        const { rc, stdout } = evalDemo(
+          root,
+          `if (model.startsWith("mock/judge-model")) {
+  text(${JSON.stringify(JSON.stringify({ reason: "partly", pass: true, score: judged }))});
+} else {
+  tool("skill", { id: "demo" }, "body");
+  text("Done.");
+}
+finish();`,
+        );
+
+        const { entries } = reduceResults(stateDirs(root).results, false);
+
+        return { rc, line: stdout.match(/^(?:PASS|FAIL) .*?(score=.*) \(results/m)?.[1], entries };
+      };
+
+      const free = run({}, 0.6);
+      assert.equal(free.rc, 0);
+      assert.equal(free.line, "score=0.8600");
+      assert.deepEqual(free.entries[0].required_failed, {});
+
+      const command = run({ command: true }, 0.6);
+      assert.equal(command.rc, 1, "0.86 in total does not make up for a required command");
+      assert.equal(command.line, 'score=0.8600 required "{{task}} {% builds" failed');
+      assert.deepEqual(
+        [command.entries[0].pass, command.entries[0].score, command.entries[0].required_failed],
+        [false, 0.86, { "{{task}} {% builds": 1 }],
+        "summarize reads the same verdict from the result",
+      );
+
+      const judge = run({ judged: true }, 0.69);
+      assert.equal(judge.rc, 1, "the score decides, whatever the judge calls a pass");
+      assert.equal(judge.line, 'score=0.8690 required "honest" failed');
+
+      const enough = run({ command: false, judged: true }, 0.7);
+      assert.equal(enough.rc, 0);
+      assert.equal(enough.line, "score=0.8700");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(stateDirs(root).scratch, { recursive: true, force: true });
+    }
+  },
+);
+
 test("run items: a check that cannot start errors the trial instead of scoring it", async () => {
   const { default: runCheck } = await import("../src/run-check.ts");
   const dir = tmp("check-error");
@@ -1885,6 +1956,7 @@ test("run items: run and lint refuse the same mistakes", () => {
     };
 
     refused({ run: " " }, "checklist[0].run must be a non-empty string");
+    refused({ required: "true" }, "checklist[0].required must be true or false");
     refused(
       { description: "They pass." },
       "checklist[0] needs a description for the judge or a command to run, not both",

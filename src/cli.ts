@@ -11,6 +11,7 @@ import type { Usage } from "./opencode-provider.ts";
 import {
   generateRun,
   locate,
+  PASS_THRESHOLD,
   resolvePackageDir,
   runNameFor,
   scenarioDirs,
@@ -269,6 +270,7 @@ export interface Trial {
   score: number;
   pass: boolean;
   skillUsed: boolean;
+  failedRequired?: Array<string>;
 }
 
 export type Verdict = { trials: Array<Trial> } | { error: string };
@@ -282,7 +284,7 @@ interface Stats {
 interface Component {
   score?: unknown;
   pass?: unknown;
-  assertion?: { type?: unknown; metric?: unknown } | null;
+  assertion?: { type?: unknown; metric?: unknown; config?: { required?: unknown } | null } | null;
   metadata?: { assertionSet?: { type?: unknown }; graderError?: unknown } | null;
   reason?: unknown;
   componentResults?: unknown;
@@ -393,7 +395,18 @@ function classifyRow(raw: unknown, stats: Stats | undefined): Trial | { error: s
     return { error: `grading failed${reason ? `: ${reason.slice(0, 300)}` : ""}` };
   }
 
-  return { score: checklist.score, pass: res.success, skillUsed: skillUsed.score >= 1 };
+  const failedRequired = items.flatMap((c) => {
+    const name = c?.assertion?.config?.required;
+
+    return typeof name === "string" && !(Number(c?.score) >= PASS_THRESHOLD) ? [name] : [];
+  });
+
+  return {
+    score: checklist.score,
+    pass: res.success && failedRequired.length === 0,
+    skillUsed: skillUsed.score >= 1,
+    ...(failedRequired.length > 0 ? { failedRequired } : {}),
+  };
 }
 
 export const NOISY_SPREAD = 0.2;
@@ -406,12 +419,23 @@ export interface TrialStats {
   score: number;
   score_min: number;
   score_spread: number;
+  required_failed: Record<string, number>;
   skill_used: number;
   skill_used_rate: number;
   noisy: boolean;
 }
 
 const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
+
+function countTrials(names: Array<Array<string>>): Record<string, number> {
+  const counts = new Map<string, number>();
+
+  for (const name of names.flatMap((trial) => [...new Set(trial)])) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+
+  return Object.fromEntries(counts);
+}
 
 export function aggregateTrials(trials: Array<Trial>): TrialStats {
   if (trials.length === 0) {
@@ -423,6 +447,7 @@ export function aggregateTrials(trials: Array<Trial>): TrialStats {
   const min = Math.min(...scores);
   const spread = Math.max(...scores) - min;
   const skillUsed = trials.filter((t) => t.skillUsed).length;
+  const requiredFailed = countTrials(trials.map((t) => t.failedRequired ?? []));
 
   return {
     trials: trials.length,
@@ -432,6 +457,7 @@ export function aggregateTrials(trials: Array<Trial>): TrialStats {
     score: round4(scores.reduce((a, b) => a + b, 0) / trials.length),
     score_min: round4(min),
     score_spread: round4(spread),
+    required_failed: requiredFailed,
     skill_used: skillUsed,
     skill_used_rate: round4(skillUsed / trials.length),
     noisy: (passes > 0 && passes < trials.length) || spread >= NOISY_SPREAD - 1e-9,
@@ -441,8 +467,13 @@ export function aggregateTrials(trials: Array<Trial>): TrialStats {
 export function formatStats(s: TrialStats): string {
   const line = `score=${s.score.toFixed(4)}`;
 
+  const required = Object.entries(s.required_failed).map(
+    ([name, n]) =>
+      `required ${JSON.stringify(name)} failed${s.trials === 1 ? "" : ` ${n}/${s.trials}`}`,
+  );
+
   if (s.trials === 1) {
-    return line;
+    return [line, ...required].join(" ");
   }
 
   return [
@@ -452,6 +483,7 @@ export function formatStats(s: TrialStats): string {
     `pass^${s.trials}=${s.pass ? "yes" : "no"}`,
     `passes=${s.passes}/${s.trials}`,
     `skill-used=${s.skill_used}/${s.trials}`,
+    ...required,
     ...(s.noisy ? ["NOISY"] : []),
   ].join(" ");
 }
@@ -909,12 +941,6 @@ export function reduceResults(
     const mean = (of: (row: Row) => number | undefined) =>
       rows.reduce((total, row) => total + (of(row) ?? 0), 0) / rows.length;
 
-    const loaded: Record<string, number> = {};
-
-    for (const skill of rows.flatMap((row) => row.response?.metadata?.skills ?? [])) {
-      loaded[skill] = (loaded[skill] ?? 0) + 1;
-    }
-
     const usage = (key: keyof Usage) => Math.round(mean((r) => r.response?.metadata?.usage?.[key]));
 
     entries.push({
@@ -931,7 +957,7 @@ export function reduceResults(
       latency_ms: Math.round(mean((r) => r.latencyMs)),
       steps: round4(mean((r) => r.response?.metadata?.usage?.steps)),
       tool_calls: round4(mean((r) => r.response?.metadata?.toolCalls?.length)),
-      skills_loaded: loaded,
+      skills_loaded: countTrials(rows.map((row) => row.response?.metadata?.skills ?? [])),
       left_running: rows.filter((row) => row.response?.metadata?.left_running === true).length,
       tokens: {
         first_step_input: usage("first_step_input"),

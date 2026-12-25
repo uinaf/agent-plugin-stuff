@@ -148,6 +148,7 @@ better or worse. A scenario's result aggregates its trials:
 | `score`                         | Mean weighted checklist score (the assert-set, without skill-used)                                |
 | `score_min`                     | Lowest trial score                                                                                |
 | `score_spread`                  | Highest minus lowest trial score                                                                  |
+| `required_failed`               | [Required items](scenarios.md#required) that failed, with the number of trials each failed in     |
 | `skill_used`, `skill_used_rate` | Trials that loaded the skill, as a count and fraction; on a near-miss scenario these are misfires |
 | `noisy`                         | Trials both passed and failed, or `score_spread` is at least 0.2                                  |
 

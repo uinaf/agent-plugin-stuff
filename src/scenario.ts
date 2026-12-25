@@ -8,9 +8,12 @@ import { giveToAgent, openToAgent, SKIPPED_DIRS } from "./sandbox.ts";
 
 export const FILE_BLOCK = /^=+ FILE: (.+?) =+\n([\s\S]*?)\n=+ END FILE =+$/gm;
 
+export const PASS_THRESHOLD = 0.7;
+
 export interface ChecklistItem {
   name: string;
   max_score: number;
+  required?: boolean;
   description?: string;
   run?: string;
   protected?: Array<string>;
@@ -141,6 +144,10 @@ function assertItem(item: Partial<ChecklistItem> | null, label: string): void {
 
   if (!Number.isFinite(item?.max_score) || Number(item?.max_score) <= 0) {
     throw new Error(`${label}.max_score must be a positive number`);
+  }
+
+  if (item?.required !== undefined && typeof item.required !== "boolean") {
+    throw new Error(`${label}.required must be true or false`);
   }
 
   const files: unknown = item?.protected;
@@ -653,16 +660,16 @@ export function buildConfig(
       assert: [
         {
           type: "assert-set",
-          threshold: 0.7,
+          threshold: PASS_THRESHOLD,
           // SAFETY: promptfoo renders templates in what it gets, which would change a command such as "${#list}".
           assert: s.criteria.checklist.map((item, index) => ({
             ...(item.run === undefined
               ? { type: "llm-rubric", value: `${item.name}: ${item.description}` }
-              : {
-                  type: "javascript",
-                  value: `file://${paths.runCheckPath}`,
-                  config: { checklist: checklistPath, index },
-                }),
+              : { type: "javascript", value: `file://${paths.runCheckPath}` }),
+            config: {
+              ...(item.run === undefined ? {} : { checklist: checklistPath, index }),
+              ...(item.required === true ? { required: item.name } : {}),
+            },
             weight: item.max_score,
           })),
         },
