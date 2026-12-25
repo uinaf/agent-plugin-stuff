@@ -85,6 +85,44 @@ test("agent: a private home holds the named provider and nothing of the operator
   assert.equal(fs.existsSync(env.TMPDIR), false, "the private temp dir is removed");
 });
 
+test("agent: its own opencode calls leave the trial's session database alone", async () => {
+  const body = `
+if (args[0] === "nested") {
+  console.log(JSON.stringify({ args, data: process.env.XDG_DATA_HOME, state: process.env.XDG_STATE_HOME, config: process.env.XDG_CONFIG_HOME }));
+  process.exit();
+}
+const { spawnSync } = require("node:child_process");
+const nested = spawnSync("opencode", ["nested", "two words"], { encoding: "utf8", input: "" });
+text(JSON.stringify({ nested: JSON.parse(nested.stdout), data: process.env.XDG_DATA_HOME, state: process.env.XDG_STATE_HOME, config: process.env.XDG_CONFIG_HOME }));
+finish();`;
+
+  const { error, output } = await call(body);
+  assert.equal(error, undefined);
+  const { nested, data, state, config } = JSON.parse(output ?? "");
+  assert.deepEqual(nested.args, ["nested", "two words"]);
+  assert.notEqual(nested.data, data);
+  assert.notEqual(nested.state, state);
+  assert.equal(nested.config, config, "it sees the same models and permissions");
+});
+
+test("opencode is the first executable on PATH, by absolute path", async () => {
+  const real = fakeOpencode(dir, "text(process.argv[1]);finish();");
+  const blocked = path.join(dir, "blocked");
+  fs.mkdirSync(blocked);
+  fs.writeFileSync(path.join(blocked, "opencode"), "", { mode: 0o644 });
+  const relative = path.relative(process.cwd(), path.join(dir, "bin"));
+  const trial = path.join(dir, "trial");
+  fs.mkdirSync(path.join(trial, "workdir"), { recursive: true });
+  vi.stubEnv("PATH", [blocked, relative, real].join(path.delimiter));
+
+  const { error, output } = await new OpencodeProvider({
+    config: { role: "agent", model: AGENT, config: providerConfig(dir), dir: trial },
+  }).callApi("task");
+
+  assert.equal(error, undefined);
+  assert.equal(fs.realpathSync(output ?? ""), fs.realpathSync(path.join(dir, "bin", "opencode")));
+});
+
 test("judge: an empty directory, no tools, plain text, and nothing left behind", async () => {
   const chat = JSON.stringify([
     { role: "system", content: "You grade." },

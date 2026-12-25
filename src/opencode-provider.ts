@@ -182,14 +182,48 @@ function writeHome(
   );
 }
 
-// SAFETY: a scenario may offer the agent a fake opencode, and spawn looks a bare name up on the agent's PATH.
-function opencodeCommand(): string {
-  return (
-    (process.env.PATH ?? "")
-      .split(path.delimiter)
-      .map((dir) => path.join(dir, "opencode"))
-      .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true) ?? "opencode"
+function isExecutable(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function opencodeCommand(): string | undefined {
+  return (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .map((dir) => path.resolve(dir, "opencode"))
+    .find(isExecutable);
+}
+
+const quote = (value: string): string => `'${value.replaceAll("'", String.raw`'\''`)}'`;
+
+// SAFETY: a second OpenCode server on the trial's database resumes the running session, so the agent's own calls get a separate one.
+function writeNestedOpencode(home: string): Array<string> {
+  const command = opencodeCommand();
+
+  if (command === undefined) {
+    return [];
+  }
+
+  const bin = path.join(home, "bin");
+  const nested = path.join(home, "nested");
+  fs.mkdirSync(bin, { recursive: true });
+
+  fs.writeFileSync(
+    path.join(bin, "opencode"),
+    `#!/bin/sh
+export XDG_DATA_HOME=${quote(path.join(nested, "data"))}
+export XDG_STATE_HOME=${quote(path.join(nested, "state"))}
+exec ${quote(command)} "$@"
+`,
+    { mode: 0o755 },
   );
+
+  return [bin];
 }
 
 const runArgs = (model: string): Array<string> => [
@@ -416,6 +450,7 @@ export default class OpencodeProvider {
     try {
       writeHome(home, provider.providers, role, instructions);
       fs.mkdirSync(workdir, { recursive: true });
+      const tools = [bin ?? [], isAgent ? writeNestedOpencode(home) : []].flat();
 
       if (isAgent) {
         giveToAgent(home);
@@ -424,8 +459,8 @@ export default class OpencodeProvider {
 
       const env = privateEnv(home, tmp);
 
-      if (bin !== undefined) {
-        env.PATH = `${bin}${path.delimiter}${env.PATH}`;
+      if (tools.length > 0) {
+        env.PATH = [...tools, env.PATH ?? []].flat().join(path.delimiter);
       }
 
       const run = () =>
@@ -479,9 +514,8 @@ export default class OpencodeProvider {
     const ids = this.config.role === "agent" ? agentIds() : {};
 
     return new Promise((resolve) => {
-      const command = this.config.bin === undefined ? "opencode" : opencodeCommand();
-
-      const child = spawn(command, runArgs(this.config.model), {
+      // SAFETY: a bare name would find the agent's own opencode, or a scenario's fake, on the agent's PATH.
+      const child = spawn(opencodeCommand() ?? "opencode", runArgs(this.config.model), {
         cwd: workdir,
         detached: true,
         env,
