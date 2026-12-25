@@ -1211,6 +1211,10 @@ function assertOneRevision(behaviors: Array<BehaviorEntry>): void {
   }
 }
 
+function passing(rows: Array<{ pass: boolean }>): number {
+  return rows.filter((e) => e.pass).length;
+}
+
 function cmdSummarize(argv: Array<string>): void {
   const { positional, flags } = parseArgs(argv);
 
@@ -1288,8 +1292,14 @@ function cmdSummarize(argv: Array<string>): void {
   }
 
   const scenarios = skillRows.filter((e) => e.variant !== "control");
+
+  const tested =
+    behaviorRows.length === 0
+      ? ""
+      : `${behaviorRows.length} behavior result(s), ${passing(behaviorRows)} passing, `;
+
   console.log(
-    `${out}: ${scenarios.length} scenario(s), ${scenarios.filter((e) => e.pass).length} passing, ${skillRows.length - scenarios.length} control(s), ${skipped.length} skipped file(s)`,
+    `${out}: ${scenarios.length} scenario(s), ${passing(scenarios)} passing, ${skillRows.length - scenarios.length} control(s), ${tested}${skipped.length} skipped file(s)`,
   );
 
   if (existing.length > 0) {

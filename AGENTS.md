@@ -18,6 +18,9 @@ map.
 - Agent and judge both run OpenCode, through `src/opencode-provider.ts`, with a
   private `HOME` that holds only the operator's provider config. Results are
   filed by model reference.
+- A skill scenario and a behavior scenario share the run, the grading, and the
+  state files; `src/scenario.ts` holds the types. A behavior has no skill under
+  test, and `--context` installs exactly the files that its hash covers.
 - Scratch workdirs stay in the system temp dir, outside the root, so the agent
   cannot read the skill's source, the scenarios, or the repo's agent guidance.
 - `test/fixtures/` is lint input, and one tree is deliberately broken. Keep
