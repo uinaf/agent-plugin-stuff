@@ -1,26 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
-
-interface Call {
-  name?: unknown;
-  is_error?: unknown;
-  output?: unknown;
-  input?: { file_path?: unknown; command?: unknown } | null;
-}
+import type { ToolCall } from "./opencode-provider.ts";
 
 interface EvidenceContext {
   vars: { workdir?: unknown };
   config?: { skill?: unknown; required?: unknown; forbidden?: unknown };
   metadata?: Metadata | null;
-  providerResponse?: { metadata?: Metadata | null; raw?: unknown } | null;
+  providerResponse?: { metadata?: Metadata | null } | null;
 }
 
 interface Metadata {
-  skillCalls?: unknown;
   toolCalls?: unknown;
 }
-
-const SKILL_ROOTS = [".claude", ".agents", ".grok"];
 
 function real(file: string): string | undefined {
   try {
@@ -30,8 +21,15 @@ function real(file: string): string | undefined {
   }
 }
 
-const callList = (value: unknown): Array<Call> =>
-  Array.isArray(value) ? value.filter((c): c is Call => c !== null && typeof c === "object") : [];
+const completedCalls = (value: unknown): Array<ToolCall> =>
+  Array.isArray(value)
+    ? value.filter(
+        (c): c is ToolCall => c !== null && typeof c === "object" && c.is_error === false,
+      )
+    : [];
+
+const inputOf = (call: ToolCall, key: string): unknown =>
+  (call.input as Record<string, unknown> | null | undefined)?.[key];
 
 export function skillEvidence(context: EvidenceContext): string | undefined {
   const skill = context.config?.skill;
@@ -41,34 +39,24 @@ export function skillEvidence(context: EvidenceContext): string | undefined {
     return undefined;
   }
 
-  const metadata = context.metadata ?? context.providerResponse?.metadata;
+  const calls = completedCalls((context.metadata ?? context.providerResponse?.metadata)?.toolCalls);
 
-  const skillCall = callList(metadata?.skillCalls).find(
-    (c) => c.name === skill && c.is_error !== true,
-  );
-
-  if (skillCall) {
+  if (calls.some((c) => c.name === "skill" && inputOf(c, "id") === skill)) {
     return `skill call ${skill}`;
   }
 
-  const installed = new Set(
-    SKILL_ROOTS.flatMap((root) => {
-      const p = real(path.join(workdir, root, "skills", skill, "SKILL.md"));
+  const installed = real(path.join(workdir, ".opencode", "skills", skill, "SKILL.md"));
 
-      return p === undefined ? [] : [p];
-    }),
-  );
+  if (installed === undefined) {
+    return undefined;
+  }
 
   const root = real(workdir) ?? workdir;
 
-  const read = callList(metadata?.toolCalls).find((c) => {
-    if (c.name !== "Read" || c.is_error !== false || typeof c.output !== "string") {
-      return false;
-    }
+  const read = calls.some((c) => {
+    const file = inputOf(c, "path");
 
-    const file = c.input?.file_path;
-
-    if (typeof file !== "string") {
+    if (c.name !== "read" || typeof file !== "string") {
       return false;
     }
 
@@ -80,66 +68,36 @@ export function skillEvidence(context: EvidenceContext): string | undefined {
       return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
     });
 
-    const target = real(named);
-
-    return inside && target !== undefined && installed.has(target);
+    return inside && real(named) === installed;
   });
 
   if (read) {
     return `read of the installed ${skill}/SKILL.md`;
   }
 
-  const opening = [...installed].flatMap((p) => {
-    const t = fs.readFileSync(p, "utf8").slice(0, 300).trim();
+  const opening = fs.readFileSync(installed, "utf8").slice(0, 300).trim();
 
-    return t.length >= 40 ? [t] : [];
-  });
-
-  const shown = callList(metadata?.toolCalls).find(
-    (c) =>
-      c.name === "Bash" &&
-      c.is_error === false &&
-      typeof c.output === "string" &&
-      opening.some((t) => (c.output as string).includes(t)),
-  );
-
-  if (shown) {
-    return `shell read of the installed ${skill}/SKILL.md`;
-  }
-
-  const printed = codexCommandOutputs(context.providerResponse?.raw).some((out) =>
-    opening.some((t) => out.includes(t)),
-  );
-
-  if (printed) {
+  if (
+    opening.length >= 40 &&
+    calls.some((c) => c.name === "shell" && c.output?.includes(opening) === true)
+  ) {
     return `shell read of the installed ${skill}/SKILL.md`;
   }
 
   return undefined;
 }
 
-function codexCommandOutputs(raw: unknown): Array<string> {
-  let parsed: unknown = raw;
+export function loadedSkills(workdir: string, toolCalls: Array<ToolCall>): Array<string> {
+  const installedAt = path.join(workdir, ".opencode", "skills");
+  const installed = fs.existsSync(installedAt) ? fs.readdirSync(installedAt) : [];
+  const called = toolCalls.map((c) => (c.name === "skill" ? inputOf(c, "id") : undefined));
 
-  if (typeof raw === "string") {
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
-
-  const items = (parsed as { items?: unknown } | null)?.items;
-
-  if (!Array.isArray(items)) {
-    return [];
-  }
-
-  return items.flatMap((item: { type?: unknown; aggregated_output?: unknown } | null) =>
-    item?.type === "command_execution" && typeof item.aggregated_output === "string"
-      ? [item.aggregated_output]
-      : [],
-  );
+  return [...new Set([...called, ...installed])]
+    .filter((skill) => typeof skill === "string")
+    .filter((skill) =>
+      skillEvidence({ vars: { workdir }, config: { skill }, metadata: { toolCalls } }),
+    )
+    .sort();
 }
 
 export default function assertSkillUsed(

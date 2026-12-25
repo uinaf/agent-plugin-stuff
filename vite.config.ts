@@ -51,15 +51,7 @@ export default defineConfig({
       test: {
         cache: {
           ...stableShell,
-          input: [
-            ...graphInputs,
-            "dist/**",
-            "src/**",
-            "scripts/**",
-            "container/agent-wrapper.sh",
-            "docs/usage.md",
-            "test/**",
-          ],
+          input: [...graphInputs, "dist/**", "src/**", "scripts/**", "docs/usage.md", "test/**"],
           output: [],
         },
         command: "vp test run --exclude test/consumer.test.ts",
@@ -68,7 +60,13 @@ export default defineConfig({
       consumer: {
         cache: {
           ...stableShell,
-          input: [...graphInputs, "dist/**", "test/consumer.test.ts", "test/fixtures/clean/**"],
+          input: [
+            ...graphInputs,
+            "dist/**",
+            "test/consumer.test.ts",
+            "test/opencode.ts",
+            "test/fixtures/clean/**",
+          ],
           output: [],
         },
         command: "vp test run test/consumer.test.ts",
@@ -101,8 +99,9 @@ export default defineConfig({
       "src/rulecheck.ts",
       "src/plugincheck.ts",
       "src/transform.ts",
-      "src/grok-provider.ts",
+      "src/opencode-provider.ts",
       "src/skill-evidence.ts",
+      "src/run-check.ts",
     ],
     unbundle: true,
     platform: "node",

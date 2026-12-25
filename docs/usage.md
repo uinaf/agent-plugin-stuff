@@ -19,9 +19,12 @@ Checks each `<root>/skills/<skill>/`:
 - `disable-model-invocation`, when present, is the bare YAML boolean `true`
 - Relative links in the body resolve on disk; links in code spans and fenced
   blocks are skipped
+- No skill holds an `evals/` directory, and every directory under `evals/` is
+  named after a skill
 - No eval `task.md` names a skill from the root outside its inline input files
 - Every eval `criteria.json` meets the
-  [criteria contract](scenarios.md#criteriajson)
+  [criteria contract](scenarios.md#criteriajson), and every
+  [starting repository](scenarios.md#workdir) holds only what `run` accepts
 
 Dot-directories under `skills/` (`.claude-plugin`) are skipped. Findings print
 one per line, relative to the root, then a count. Exit 0 clean, 1 with
@@ -30,45 +33,105 @@ findings.
 ## Run
 
 ```sh
-skillcheck run skills/<skill>/evals/<scenario>
-skillcheck run <scenario-dir> --agent MODEL --judge MODEL --harness codex
-skillcheck run <scenario-dir> --harness claude --max-turns 80
-skillcheck run <scenario-dir> --harness grok
-skillcheck run <scenario-dir> --trials 3 --agent-effort medium
+export SKILLCHECK_OPENCODE_CONFIG=provider.json
+skillcheck run evals/<skill>/<scenario> \
+  --agent gateway/claude-opus-5-6#medium --judge gateway/claude-opus-5-6#medium
+skillcheck run <scenario-dir> --agent ... --judge ... --trials 3
 ```
 
 Materializes the scenario into a temp workdir per trial
-([workdir](scenarios.md#the-workdir)), installs the skill, drives the agent,
-and grades the files it wrote. Exit 0 means pass, 1 graded fail, 2 error. A
-missing eval peer exits 2 with the exact `pnpm add` command. An errored test
-is ungraded: it exits 2 and prints the provider's message.
+([workdir](scenarios.md#the-workdir)), installs the skill, runs the agent in
+OpenCode, and grades the files it wrote. Exit 0 means pass, 1 graded fail, 2
+error. An errored test is ungraded: it exits 2 and prints OpenCode's message.
 
-- `--harness` defaults to `claude`. On `codex` and `grok`, omitting `--agent`
-  uses that CLI's default model.
-- `--max-turns` and `--agent-effort low|medium|high|xhigh|max` work only with
-  `--harness claude`; other harnesses fail before the eval starts.
-- `--harness grok` runs the locally installed, logged-in Grok Build CLI.
+`run` and `sweep` need two things beside this package and name the install
+command, with exit 2, when one is missing:
+
+- promptfoo, as a project dependency
+- OpenCode 2 as `opencode` on `PATH`. It runs with a private `HOME`, so a
+  version-manager shim that reads your own `HOME` does not work
+
+### Models
+
+`--agent` and `--judge` are required. Each takes one OpenCode model reference,
+`provider/model[#variant]`. The provider ends at the first `/`, and the variant
+is the effort level.
+
+### Provider config
+
+`--config FILE` or `SKILLCHECK_OPENCODE_CONFIG` names an OpenCode config in
+plain JSON that defines the providers and nothing else:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "gateway": {
+      "package": "@ai-sdk/anthropic",
+      "settings": { "baseURL": "https://gateway.example.com/v1", "apiKey": "{env:GATEWAY_KEY}" },
+      "models": { "claude-opus-5-6": {} }
+    },
+    "host": {
+      "package": "@ai-sdk/openai-compatible",
+      "settings": {
+        "baseURL": "https://host.example.com/v1",
+        "apiKey": "{file:~/.config/host.key}"
+      },
+      "models": {
+        "some-model:1214": {
+          "capabilities": {
+            "tools": true,
+            "reasoning": { "supported": true, "effort": ["low", "high"] }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+- A key other than `$schema` and `providers` is an error, because it could
+  bring your rules, skills, plugins, or MCP servers into the run.
+- `apiKey` must be `{env:NAME}` or `{file:PATH}`. A run gets only the provider
+  its model names. The key is in the agent's environment, so use one that you
+  can revoke. Printed keys are redacted from results.
+- A listed model gets effort variants without more config: `{}` is enough for
+  `#low`, `#medium` and `#high`. OpenCode sends them as `output_config.effort`
+  with `@ai-sdk/anthropic`, `reasoning.effort` with `@ai-sdk/openai`, and
+  `reasoning_effort` with `@ai-sdk/openai-compatible`.
+- OpenCode cannot know what your host accepts, and some hosts replace an
+  unsupported level with their default. List the levels the host supports in
+  `capabilities.reasoning.effort`; any other variant then fails.
+- An unknown model or variant fails before the first model call.
+- OpenCode has no price for a model on a custom provider, and `cost` stays 0
+  until the model names one, in dollars per million tokens:
+  `"cost": { "input": 5, "output": 25, "cache": { "read": 0.5, "write": 6.25 } }`.
 
 ### Isolated runs
 
-Run evals inside the image in [container/](../container/Dockerfile). On the
-host the agent can read the operator's installed skills, plugins, global
-guidance, and any file by absolute path, so `run` and `sweep` warn.
+Every trial and every judge call runs `opencode` with its own `HOME`, XDG
+directories, temp dir, and a short list of environment variables. OpenCode finds
+none of your skills, rules, plugins, sessions, or logins there. The agent still
+has a shell: on the host it can read and change your files by absolute path, so
+`run` and `sweep` warn. Run evals inside the image in
+[container/](../container/Dockerfile), where the agent is an unprivileged user
+that cannot read the scenario's criteria, the judge's files, or the mounted
+repository.
 
 ```sh
 docker build -t skillcheck:<version> --build-arg SKILLCHECK_VERSION=<version> container
 docker run --rm --env-file <owner-only env file> \
   -v "$PWD:/srv/work:ro" -v "$PWD/.agent-plugin-stuff:/srv/work/.agent-plugin-stuff" \
-  -v <codex config.toml>:/etc/skillcheck/codex/config.toml:ro \
-  skillcheck:<version> run --root /srv/work skills/<skill>/evals/<scenario> --trials 3
+  -v "$PWD/provider.json:/etc/skillcheck/opencode.json:ro" \
+  skillcheck:<version> run --root /srv/work evals/<skill>/<scenario> \
+  --agent <provider/model#variant> --judge <provider/model#variant> --trials 3
 ```
 
 - Start one container per `run` or `sweep`. Agents in one container share a
   user, so a control must never share a container with a skill run.
-- Pass Claude gateway auth through the env file ([auth](#auth)).
-- Mount a Codex `config.toml` written for the run that names only the model
-  provider and its auth, never the operator's own. The `agent` user must be
-  able to read any token its auth command reads.
+- Pass the keys that the [provider config](#provider-config) names through the
+  env file.
+- `--build-arg OPENCODE_VERSION=<version>` changes the pinned OpenCode version.
 - Results record `isolated`. `summarize` refuses to mix isolated and host
   rows, and `sweep` reruns host results.
 
@@ -85,62 +148,59 @@ better or worse. A scenario's result aggregates its trials:
 | `score`                         | Mean weighted checklist score (the assert-set, without skill-used)                                |
 | `score_min`                     | Lowest trial score                                                                                |
 | `score_spread`                  | Highest minus lowest trial score                                                                  |
+| `required_failed`               | [Required items](scenarios.md#required) that failed, with the number of trials each failed in     |
 | `skill_used`, `skill_used_rate` | Trials that loaded the skill, as a count and fraction; on a near-miss scenario these are misfires |
 | `noisy`                         | Trials both passed and failed, or `score_spread` is at least 0.2                                  |
 
 One errored trial, a result with fewer rows than trials, or a row without its
 checklist and `skill-used` components makes the whole scenario an ERROR.
 
+### Invocation
+
+A run has one of three variants, and results of each are kept apart:
+
+| Variant   | Skill     | Prompt                               | Question it answers                |
+| --------- | --------- | ------------------------------------ | ---------------------------------- |
+| `control` | none      | the task                             | What does the model do on its own? |
+| `named`   | installed | the task, after a line that names it | What does the skill add when used? |
+| `auto`    | installed | the task                             | Does the model find it, and gain?  |
+
+`--invocation named|auto` picks one for `run` or `sweep`. The default is what
+your users get: `named` for a skill with `disable-model-invocation: true`,
+`auto` for the others. `auto` lists such a hidden skill, which shows whether it
+should stay hidden. `named` on a listed skill shows what naming it in a brief
+gains.
+
 ### Control
 
 `--control` runs a scenario without the skill: nothing is installed, a hidden
 skill's explicit invocation is dropped from the task, and `skill-used` never
-fails. The result is `<name>--control.json` with `variant: "control"` in the
-sidecar; `sweep --control` covers every scenario. `summarize` adds the mean
-control score and the lift (skill score minus control score) per skill. A
-scenario whose control passes every trial prints `NO LIFT`: it does not test
-the skill.
-
-### Judges
-
-`--judge` takes a bare Claude model, graded through the Anthropic selection in
-[auth](#auth), or a provider-qualified promptfoo id, passed through verbatim
-and recorded in the scorecard's `judge_model`:
-
-```sh
-skillcheck run <scenario-dir> --judge openai:chat:gpt-5.6-sol --judge-effort high
-skillcheck run <scenario-dir> --judge claude-opus-5-5 --judge-effort high --trials 3
-```
-
-`--judge-effort` takes `minimal|low|medium|high` for a provider-qualified
-judge (`reasoning_effort`, or `reasoning.effort` for OpenRouter) and
-`low|medium|high|xhigh|max` for a bare Claude judge
-(`effort`).
-
-For `--judge openrouter:anthropic/claude-opus-5.5`, use the isolated image
-with Claude or Codex. Set Docker options `-i --entrypoint skillcheck-openrouter`
-and pipe the dedicated judge key as one line on stdin. Keep subject auth
-separate. Only the judge provider reads the key from a root-only directory
-in container memory. Do not pass `OPENROUTER_API_KEY` in the environment.
+fails. The result has `variant: "control"`;
+`sweep --control` covers every scenario. `summarize` puts it beside the other
+variants. A scenario whose control passes every trial prints `NO LIFT`: it does
+not test the skill.
 
 ## Sweep
 
 ```sh
-skillcheck sweep           # scenarios without completed results
-skillcheck sweep --all     # rerun everything
+skillcheck sweep --agent ... --judge ...         # scenarios without completed results
+skillcheck sweep --agent ... --judge ... --all   # rerun everything
 ```
 
-Runs every scenario under `<root>/skills/*/evals/*` and
-`<root>/cli/*/skills/*/evals/*` sequentially. Exit 2 if anything errored, 1 if
+Runs every scenario under `<root>/evals/*/*` and `<root>/cli/*/evals/*/*`
+sequentially. Exit 2 if anything errored, 1 if
 anything failed, else 0. Reused grades count toward the totals and exit code.
-Use `--all` to replace them.
+Use `--all` to replace them. [Near misses](scenarios.md#trigger-scenarios) that a
+`named` sweep cannot answer are skipped and counted apart.
 
-- A scenario is skipped only when its completed result used the same agent
-  model and effort, judge model and effort, trial count, access and isolation.
-  Reuse also requires the same Git commit and clean `skills/` and `cli/`
-  trees. Older results without a clean-source check rerun once.
+- A scenario is skipped only when its completed result used the same agent,
+  judge, trial count and isolation.
+  Reuse also requires the same Git commit and clean `skills/`,
+  `evals/` and `cli/` trees.
 - `EVALS_CONCURRENCY` (default 4) parallelizes the trials of one scenario. To
   spread scenarios, start several `skillcheck run` processes.
+- A scenario that cannot be prepared, such as one whose `setup.sh` fails, is an
+  ERROR. The sweep goes on with the next one.
 - A gateway transport drop surfaces as an ERROR, not a graded FAIL. Rerun
   `sweep`; it picks up missing and ungraded results.
 
@@ -152,17 +212,56 @@ skillcheck summarize [--allow-mixed]
 
 Reduces `<root>/.agent-plugin-stuff/results/*.json` into
 `<root>/.agent-plugin-stuff/scorecards/<UTC-date>.json`, one entry per scenario with
-the [trial aggregate](#trials), run configuration, mean latency, and summed
-tokens. It prints one row per skill and harness, then each noisy scenario.
+the [trial aggregate](#trials), run configuration, and [measures](#measures).
+It prints one row per skill and agent, then each noisy scenario:
 
-- An existing scorecard for today merges on `(skill, scenario, harness)`; this
-  run's entries win. A same-date file that cannot be parsed stops the write.
+```text
+                                                         score                 peak context
+skill  agent                           pass^k  compared  control  named  auto  control       named  auto   loaded  redundant  noisy
+wat    gateway/claude-opus-5-6#medium  10/12   5         0.61     0.94   0.88  11800         16100  14900  0.80    0.10       1
+```
+
+| Column         | Meaning                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `pass^k`       | Results with the skill, near misses included, that passed every trial                                       |
+| `compared`     | Scenarios that ran in every variant shown for this row. `score` and `peak context` are their means          |
+| `peak context` | Mean of `tokens.peak_step_input`                                                                            |
+| `loaded`       | How often `auto` loaded the skill where it was required                                                     |
+| `redundant`    | How often `auto` loaded it on a [near miss](scenarios.md#trigger-scenarios). Near misses are not `compared` |
+
+- An existing scorecard for today merges on `(skill, scenario, agent, variant)`; this
+  run's entries win. A same-date file that cannot be parsed, or that a version
+  before 5 wrote, stops the write.
 - Rows for scenarios no longer in the tree are dropped, unless the root has no
   skills tree.
 - Non-result files and ungraded transport errors are skipped with a warning. A
-  rubric item whose judge call failed errors the trial. If a skipped file
+  checklist item that could not be graded errors the trial. If a skipped file
   matches an existing scorecard row, `summarize` fails and leaves the scorecard
   unchanged, so an errored rerun cannot carry forward its old score.
+
+### Measures
+
+Each is a mean per trial, except `skills_loaded` and `left_running`. All but `judge_tokens` cover the
+agent only. The result file holds the same numbers for every trial, under
+`response.metadata`.
+
+| Field                     | Meaning                                                           |
+| ------------------------- | ----------------------------------------------------------------- |
+| `latency_ms`              | Time from start to final message                                  |
+| `steps`, `tool_calls`     | Model calls, and tool calls including failed ones                 |
+| `skills_loaded`           | Every skill that loaded, with the number of trials it loaded in   |
+| `left_running`            | Trials that ended with a process still running, such as a server  |
+| `tokens.first_step_input` | Input of the first step: the fixed context plus the task          |
+| `tokens.peak_step_input`  | Largest input of one step: the context the run needed             |
+| `tokens.fresh_input`      | Input that no cache served or stored, summed over steps           |
+| `tokens.cache_write`      | Input written to the cache, summed over steps                     |
+| `tokens.cache_read`       | Input read from the cache, summed over steps                      |
+| `tokens.output`           | Output including reasoning, summed over steps                     |
+| `cost`                    | Cost at the prices OpenCode has for the model, 0 when it has none |
+| `judge_tokens`            | Input plus output of all judge calls                              |
+
+The work of a subagent that the agent starts is missing from OpenCode's event
+stream, so its tokens, cost, tool calls, and skill loads are not recorded.
 
 ## Provenance
 
@@ -173,24 +272,26 @@ Each successful run writes a `<name>.meta.json` sidecar next to its result:
   "skills_tree_sha": "<root repo HEAD at run time>",
   "skill": "<skill directory name>",
   "scenario": "<scenario directory name>",
-  "harness": "claude",
-  "agent_model": "claude-opus-5",
-  "agent_effort": "medium",
-  "judge_model": "claude-opus-5",
-  "judge_effort": null,
+  "variant": "auto",
+  "skill_use": "required",
+  "agent": "gateway/claude-opus-5-6#medium",
+  "judge": "gateway/claude-opus-5-6#medium",
   "trials": 3,
-  "agent_access": "online",
   "isolated": true,
   "aggregate": { "pass": false, "pass_rate": 0.6667, "score": 0.81, "...": "..." },
   "ran_at": "<ISO timestamp>",
+  "opencode_version": "2.6.7",
   "tool_version": "<skillcheck version>"
 }
 ```
 
-`summarize` refuses to mix skills-tree revisions or run configurations within
-a harness, retained rows included, and leaves the scorecard unchanged.
+The sidecar is the result's identity; the file name only has to be unique.
+`variant` is the [invocation](#invocation).
+
+`summarize` refuses to mix skills-tree revisions, or judge, trials or isolation
+within an agent, retained rows included, and leaves the scorecard unchanged.
 `--allow-mixed` overrides it: the top-level `skills_tree_sha` becomes `mixed`.
-A result with no sidecar reduces as `unattested`.
+A result with no sidecar is skipped with a warning.
 
 ## State
 
@@ -198,22 +299,3 @@ A result with no sidecar reduces as `unattested`.
 `<root>/.agent-plugin-stuff/scorecards/` is the history to keep. In the isolated image
 `.agent-plugin-stuff/` is a separate writable mount, so a separate evals repository can
 pin the skill repository to a commit and keep the scorecards.
-
-## Auth
-
-| Variable                                      | Effect                                                            |
-| --------------------------------------------- | ----------------------------------------------------------------- |
-| `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` | The claude agent and judge go through a gateway                   |
-| None of the above                             | Falls back to the local Claude Code session                       |
-| `ANTHROPIC_API_KEY`                           | Judge grades over `anthropic:messages:<model>` instead of the SDK |
-| `CODEX_HOME` (default `~/.codex`)             | Where the codex harness finds the local `codex` CLI login         |
-| `OPENAI_API_KEY`                              | Agent auth for codex when there is no local login                 |
-| `OPENAI_API_KEY` + `OPENAI_BASE_URL`          | A provider-qualified `--judge openai:…`, optionally via a gateway |
-
-- A bare `--judge` model uses the Anthropic selection whatever the harness.
-- The Claude agent loads project settings only, so an `apiKeyHelper` or `env`
-  block in `~/.claude/settings.json` never reaches it and the run fails with
-  `Not logged in`. Export `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`
-  instead.
-- Run from a plain shell. Inside a Claude Code session, its `CLAUDECODE` and
-  `CLAUDE_CODE_*` variables leak into the agent.

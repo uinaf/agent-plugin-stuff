@@ -34,11 +34,14 @@ overrides:
   "promptfoo>@huggingface/transformers": "-"
 ```
 
-Install the peers next to skillcheck, then sweep and summarize:
+Install OpenCode and promptfoo, write a
+[provider config](usage.md#provider-config), then sweep and summarize:
 
 ```sh
-pnpm add -D promptfoo @anthropic-ai/claude-agent-sdk @openai/codex-sdk
-skillcheck sweep            # resumes: only scenarios without results
+npm install --global @opencode/cli
+pnpm add -D promptfoo
+export SKILLCHECK_OPENCODE_CONFIG=provider.json
+skillcheck sweep --agent <provider/model#variant> --judge <provider/model#variant>
 skillcheck summarize        # writes .agent-plugin-stuff/scorecards/<UTC-date>.json
 ```
 

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "vite-plus/test";
+import { AGENT, fakeOpencode, JUDGE, KEY, providerConfig } from "./opencode.ts";
 
 const root = path.join(import.meta.dirname, "..");
 
@@ -67,16 +68,13 @@ test("packed CLI installs without eval peers, lints, and names missing peers", (
 
     const preflight = run(
       path.join(consumer, "node_modules", ".bin", "skillcheck"),
-      ["run", "missing-scenario", "--harness", "grok"],
+      ["run", "missing-scenario", "--agent", AGENT, "--judge", JUDGE, "--config", "none.json"],
       consumer,
-      { ...process.env, ANTHROPIC_API_KEY: "" },
     );
 
     assert.equal(preflight.status, 2, preflight.stderr);
-    assert.match(
-      preflight.stderr,
-      /^missing eval package\(s\): promptfoo, @anthropic-ai\/claude-agent-sdk$/m,
-    );
+    assert.match(preflight.stderr, /^missing eval package: promptfoo$/m);
+    assert.match(preflight.stderr, /^ {2}pnpm add -D "promptfoo@\^/m);
 
     for (const entry of ["transform.js", "skill-evidence.js", "rulecheck.js", "plugincheck.js"]) {
       assert.ok(
@@ -85,34 +83,30 @@ test("packed CLI installs without eval peers, lints, and names missing peers", (
       );
     }
 
-    const grokProviderPath = path.join(
+    const providerPath = path.join(
       consumer,
-      "node_modules/@uinaf/agent-plugin-stuff/dist/grok-provider.js",
+      "node_modules/@uinaf/agent-plugin-stuff/dist/opencode-provider.js",
     );
 
-    assert.ok(fs.existsSync(grokProviderPath));
-    const fake = path.join(temp, "fake-grok");
-    fs.writeFileSync(
-      fake,
-      `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({type:'text',data:'packaged fixture'})+'\\n'+JSON.stringify({type:'end',stopReason:'end_turn'})+'\\n');\n`,
-    );
-    fs.chmodSync(fake, 0o755);
+    const options = { role: "judge", model: JUDGE, config: providerConfig(temp), dir: temp };
 
     const evaluated = run(
       process.execPath,
       [
         "--input-type=module",
         "-e",
-        `import Provider from ${JSON.stringify(pathToFileURL(grokProviderPath).href)}; const response = await new Provider({config:{working_dir:${JSON.stringify(temp)},skill:'demo',command:${JSON.stringify(fake)}}}).callApi('task'); process.stdout.write(JSON.stringify(response));`,
+        `import Provider from ${JSON.stringify(pathToFileURL(providerPath).href)}; const { output } = await new Provider({ config: ${JSON.stringify(options)} }).callApi("task"); process.stdout.write(output);`,
       ],
       consumer,
+      {
+        ...process.env,
+        PATH: fakeOpencode(temp, 'text("packaged " + prompt); finish();'),
+        SKILLCHECK_TEST_KEY: KEY,
+      },
     );
 
     assert.equal(evaluated.status, 0, evaluated.stderr);
-    assert.deepEqual(JSON.parse(evaluated.stdout), {
-      output: "packaged fixture",
-      metadata: { skillCalls: [] },
-    });
+    assert.equal(evaluated.stdout, "packaged task");
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
