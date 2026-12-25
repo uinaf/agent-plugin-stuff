@@ -6,16 +6,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { lintSkills } from "./lint.ts";
-import {
-  DEFAULT_CLAUDE_AGENT,
-  encodeRunNamePart,
-  generateRun,
-  isIsolated,
-  requiredEvalPackages,
-  resolvePackageDir,
-  runNameFor,
-} from "./scenario.ts";
-import type { Harness, RunOptions } from "./scenario.ts";
+import { assertModel, opencodeVersion } from "./opencode-provider.ts";
+import type { Usage } from "./opencode-provider.ts";
+import { generateRun, isIsolated, resolvePackageDir, runNameFor, variantFor } from "./scenario.ts";
+import type { RunOptions, Variant } from "./scenario.ts";
 
 const here = import.meta.dirname;
 const packageDir = path.resolve(here, "..");
@@ -36,7 +30,7 @@ export function parsePositiveInt(flag: string, raw: string): number {
   return n;
 }
 
-const AGENT_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+const MODEL_REFERENCE = /^[^/\s#]+\/[^\s#]+(?:#[^\s#]+)?$/;
 
 function fail(msg: string): never {
   console.error(msg);
@@ -50,16 +44,7 @@ export function parseArgs(argv: Array<string>): {
   const positional: Array<string> = [];
   const flags = new Map<string, string | true>();
 
-  const takesValue = new Set([
-    "--root",
-    "--agent",
-    "--judge",
-    "--judge-effort",
-    "--agent-effort",
-    "--harness",
-    "--max-turns",
-    "--trials",
-  ]);
+  const takesValue = new Set(["--root", "--agent", "--judge", "--config", "--trials"]);
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -73,8 +58,8 @@ export function parseArgs(argv: Array<string>): {
         throw new Error(`${a} needs a value`);
       }
 
-      if (a === "--judge" && flags.has(a)) {
-        throw new Error("--judge may only be specified once");
+      if (flags.has(a)) {
+        throw new Error(`${a} may only be specified once`);
       }
 
       flags.set(a, v);
@@ -108,54 +93,31 @@ export function stateDirs(
   };
 }
 
+function modelReference(flags: Map<string, string | true>, flag: string): string {
+  const value = flags.get(flag);
+
+  if (typeof value !== "string" || !MODEL_REFERENCE.test(value)) {
+    throw new Error(
+      `${flag} must be provider/model[#variant], got ${value === undefined ? "nothing" : JSON.stringify(value)}`,
+    );
+  }
+
+  return value;
+}
+
 export function runOptions(flags: Map<string, string | true>): RunOptions {
-  const harness = (flags.get("--harness") ?? "claude") as string;
+  const agent = modelReference(flags, "--agent");
+  const judge = modelReference(flags, "--judge");
+  const config = flags.get("--config") ?? process.env.SKILLCHECK_OPENCODE_CONFIG;
 
-  if (harness !== "claude" && harness !== "codex" && harness !== "grok") {
-    throw new Error(`--harness must be claude, codex, or grok, got ${harness}`);
-  }
-
-  if (flags.has("--max-turns") && harness !== "claude") {
-    throw new Error("--max-turns is only supported with --harness claude");
-  }
-
-  const agentEffort = flags.get("--agent-effort") as string | undefined;
-
-  if (agentEffort !== undefined) {
-    if (harness !== "claude") {
-      throw new Error(
-        `--agent-effort is only supported with --harness claude; ${harness} has no effort setting wired`,
-      );
-    }
-
-    if (!AGENT_EFFORTS.includes(agentEffort)) {
-      throw new Error(`--agent-effort must be ${AGENT_EFFORTS.join(", ")}, got ${agentEffort}`);
-    }
-  }
-
-  const agent = flags.get("--agent") as string | undefined;
-  const judgeModel = (flags.get("--judge") as string | undefined) ?? "claude-opus-5";
-  const judgeEffort = flags.get("--judge-effort") as string | undefined;
-
-  if (judgeEffort !== undefined) {
-    const levels = judgeModel.includes(":") ? ["minimal", "low", "medium", "high"] : AGENT_EFFORTS;
-
-    if (!levels.includes(judgeEffort)) {
-      throw new Error(
-        `--judge-effort for ${judgeModel} must be ${levels.join(", ")}, got ${judgeEffort}`,
-      );
-    }
+  if (typeof config !== "string" || config === "") {
+    throw new Error("name an OpenCode provider config with --config or SKILLCHECK_OPENCODE_CONFIG");
   }
 
   return {
-    harness,
-    agentModel: agent,
-    agentEffort,
-    judgeModel,
-    judgeEffort,
-    maxTurns: flags.has("--max-turns")
-      ? parsePositiveInt("--max-turns", flags.get("--max-turns") as string)
-      : undefined,
+    agent,
+    judge,
+    config: path.resolve(config),
     control: flags.get("--control") === true,
     trials: flags.has("--trials")
       ? parsePositiveInt("--trials", flags.get("--trials") as string)
@@ -164,109 +126,82 @@ export function runOptions(flags: Map<string, string | true>): RunOptions {
 }
 
 export interface RunConfig {
-  agent_model: string;
-  agent_effort: string | null;
-  judge_model: string;
-  judge_effort: string | null;
+  judge: string;
   trials: number;
-  agent_access: "online" | "offline";
   isolated: boolean;
 }
 
 export function runConfigOf(opts: RunOptions): RunConfig {
-  return {
-    agent_model:
-      opts.agentModel ??
-      (opts.harness === "claude" ? DEFAULT_CLAUDE_AGENT : `${opts.harness}-default`),
-    agent_effort: opts.agentEffort ?? null,
-    judge_model: opts.judgeModel,
-    judge_effort: opts.judgeEffort ?? null,
-    trials: opts.trials ?? 1,
-    agent_access: "online",
-    isolated: isIsolated(),
-  };
+  return { judge: opts.judge, trials: opts.trials ?? 1, isolated: isIsolated() };
 }
 
-function configKey(c: Partial<RunConfig>): string {
-  return JSON.stringify([
-    c.agent_model,
-    c.agent_effort ?? null,
-    c.judge_model,
-    c.judge_effort ?? null,
-    c.trials ?? 1,
-    c.agent_access ?? "offline",
-    c.isolated ?? false,
-  ]);
-}
-
-const effortSuffix = (e: string | null | undefined) => (e ? `@${e}` : "");
-
-function describeConfig(c: Partial<RunConfig>): string {
-  return `agent ${c.agent_model}${effortSuffix(c.agent_effort)}, judge ${c.judge_model}${effortSuffix(c.judge_effort)}, trials ${c.trials ?? 1}, ${c.agent_access ?? "offline"}, ${c.isolated ? "isolated" : "host"}`;
+function describeConfig(c: RunConfig): string {
+  return `judge ${c.judge}, trials ${c.trials}, ${c.isolated ? "isolated" : "host"}`;
 }
 
 export function assertUniformConfig(
-  entries: Array<Partial<RunConfig> & { harness: string }>,
+  entries: Array<RunConfig & { agent: string }>,
   allowMixed: boolean,
 ): void {
   if (allowMixed) {
     return;
   }
 
-  const byHarness = new Map<string, Map<string, Partial<RunConfig>>>();
+  const byAgent = new Map<string, Set<string>>();
 
   for (const e of entries) {
-    const configs = byHarness.get(e.harness) ?? new Map<string, Partial<RunConfig>>();
-    configs.set(configKey(e), e);
-    byHarness.set(e.harness, configs);
+    byAgent.set(e.agent, (byAgent.get(e.agent) ?? new Set()).add(describeConfig(e)));
   }
 
-  for (const [harness, configs] of byHarness) {
+  for (const [agent, configs] of byAgent) {
     if (configs.size > 1) {
       throw new Error(
-        `${harness} results span multiple run configurations (${[...configs.values()].map(describeConfig).join("; ")}); rerun them to match or pass --allow-mixed`,
+        `${agent} results span multiple run configurations (${[...configs].join("; ")}); rerun them to match or pass --allow-mixed`,
       );
     }
   }
 }
 
-function ensureEvalPackages(opts: RunOptions): void {
-  if (opts.judgeModel.startsWith("openrouter:")) {
-    if (!isIsolated() || opts.harness === "grok") {
-      fail("OpenRouter judges require the isolated image with Claude or Codex");
-    }
+function missing(lines: Array<string>): never {
+  console.error(lines.join("\n"));
+  process.exit(2);
+}
 
-    if (!fs.existsSync("/dev/shm/skillcheck-judge/key")) {
-      fail("missing OpenRouter judge key");
-    }
-  } else if (fs.existsSync("/dev/shm/skillcheck-judge/key")) {
-    fail("the OpenRouter entrypoint requires an OpenRouter judge");
-  }
+function preflight(opts: RunOptions): string {
+  if (resolvePackageDir("promptfoo") === undefined) {
+    const range = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"))
+      .peerDependencies.promptfoo;
 
-  const missing = requiredEvalPackages(opts, Boolean(process.env.ANTHROPIC_API_KEY)).filter(
-    (pkg) => resolvePackageDir(pkg) === undefined,
-  );
-
-  if (missing.length === 0) {
-    return;
-  }
-
-  const peers: Record<string, string> =
-    JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8")).peerDependencies ??
-    {};
-
-  const specs = missing.map((pkg) => `"${pkg}@${peers[pkg] ?? "latest"}"`).join(" ");
-  console.error(
-    [
-      `missing eval package(s): ${missing.join(", ")}`,
+    missing([
+      "missing eval package: promptfoo",
       "",
       "The eval engine is an optional peer so `skillcheck lint` installs stay",
-      "small. Evals are operator-run; install the peers next to @uinaf/agent-plugin-stuff:",
+      "small. Evals are operator-run; install it next to @uinaf/agent-plugin-stuff:",
       "",
-      `  pnpm add -D ${specs}`,
-    ].join("\n"),
-  );
-  process.exit(2);
+      `  pnpm add -D "promptfoo@${range}"`,
+    ]);
+  }
+
+  const version = opencodeVersion();
+
+  if (version === undefined || !version.startsWith("2.")) {
+    missing([
+      `missing eval command: opencode 2${version === undefined ? "" : `, found ${version}`}`,
+      "",
+      "Evals run OpenCode with a private HOME, so PATH must hold the binary itself,",
+      "not a version-manager shim that needs your own HOME:",
+      "",
+      "  npm install --global @opencode/cli",
+    ]);
+  }
+
+  assertModel("--agent", opts.config, opts.agent);
+
+  if (opts.judge !== opts.agent) {
+    assertModel("--judge", opts.config, opts.judge);
+  }
+
+  return version;
 }
 
 // SAFETY: never `npx promptfoo`; with the peer absent, npx would fetch an unpinned promptfoo from the registry.
@@ -537,27 +472,27 @@ export function ensurePrivateDir(dir: string): void {
   }
 }
 
-function runScenario(scenarioDir: string, opts: RunOptions, root: string): RunOutcome {
+function runScenario(
+  scenarioDir: string,
+  opts: RunOptions,
+  root: string,
+  opencode: string,
+): RunOutcome {
   const revision = cleanRevision(root);
   const dirs = stateDirs(root);
   ensurePrivateDir(dirs.scratch);
 
-  const { name, configPath, skill, scenario } = generateRun(path.resolve(scenarioDir), opts, {
+  const { name, configPath, ...scenario } = generateRun(path.resolve(scenarioDir), opts, {
     scratchDir: dirs.scratch,
     transformPath: path.join(here, `transform${selfExt}`),
-    grokProviderPath: path.join(here, `grok-provider${selfExt}`),
+    providerPath: path.join(here, `opencode-provider${selfExt}`),
     skillEvidencePath: path.join(here, `skill-evidence${selfExt}`),
   });
 
   fs.mkdirSync(dirs.results, { recursive: true });
   const resultPath = path.join(dirs.results, `${name}.json`);
 
-  const identity = {
-    skill,
-    scenario,
-    harness: opts.harness,
-    variant: opts.control ? ("control" as const) : ("skill" as const),
-  };
+  const identity: Identity = { ...scenario, agent: opts.agent };
 
   fs.writeFileSync(attemptPath(resultPath), JSON.stringify(identity) + "\n");
   // SAFETY: never let a stale result masquerade as this run's outcome.
@@ -617,6 +552,7 @@ function runScenario(scenarioDir: string, opts: RunOptions, root: string): RunOu
         ...runConfigOf(opts),
         aggregate: outcome.stats,
         ran_at: new Date().toISOString(),
+        opencode_version: opencode,
         tool_version: toolVersion(),
       },
       null,
@@ -626,73 +562,6 @@ function runScenario(scenarioDir: string, opts: RunOptions, root: string): RunOu
   fs.rmSync(attemptPath(resultPath), { force: true });
 
   return outcome;
-}
-
-function judgeName(judge: unknown): string {
-  if (typeof judge === "string") {
-    return judge.replace(/^anthropic:messages:/, "");
-  }
-
-  const j = judge as { id?: unknown; config?: { model?: unknown; effort?: unknown } } | null;
-  const name = j?.config?.model ?? j?.id;
-
-  if (typeof name !== "string") {
-    return "unknown";
-  }
-
-  return j?.config?.effort === undefined ? name : name.replace(/^anthropic:messages:/, "");
-}
-
-export function resultRunConfig(raw: unknown, meta: unknown, harness: string): RunConfig {
-  const m = meta as Partial<RunConfig> | null | undefined;
-
-  if (typeof m?.agent_model === "string" && typeof m.judge_model === "string") {
-    return {
-      agent_model: m.agent_model,
-      agent_effort: m.agent_effort ?? null,
-      judge_model: m.judge_model,
-      judge_effort: m.judge_effort ?? null,
-      trials: m.trials ?? 1,
-      agent_access: m.agent_access === "online" ? "online" : "offline",
-      isolated: m.isolated === true,
-    };
-  }
-
-  const r = raw as {
-    config?: {
-      providers?: Array<{ config?: { model?: unknown; effort?: unknown } }>;
-      defaultTest?: { options?: { provider?: unknown } };
-    };
-    results?: { results?: Array<unknown> };
-  };
-
-  const agent = r?.config?.providers?.[0]?.config;
-  const judge = r?.config?.defaultTest?.options?.provider;
-
-  const judgeConfig = (
-    judge as {
-      config?: {
-        reasoning_effort?: unknown;
-        effort?: unknown;
-        passthrough?: { reasoning?: { effort?: unknown } };
-      };
-    } | null
-  )?.config;
-
-  const judgeEffort =
-    judgeConfig?.reasoning_effort ??
-    judgeConfig?.effort ??
-    judgeConfig?.passthrough?.reasoning?.effort;
-
-  return {
-    agent_model: typeof agent?.model === "string" ? agent.model : `${harness}-default`,
-    agent_effort: typeof agent?.effort === "string" ? agent.effort : null,
-    judge_model: judgeName(judge),
-    judge_effort: typeof judgeEffort === "string" ? judgeEffort : null,
-    trials: r?.results?.results?.length ?? 1,
-    agent_access: "offline",
-    isolated: false,
-  };
 }
 
 function readJson(file: string): unknown {
@@ -772,7 +641,7 @@ function discoverScenarios(root: string): Array<string> {
 }
 
 const RUN_FLAGS =
-  "[--root DIR] [--harness claude|codex|grok] [--agent MODEL] [--agent-effort EFFORT] [--judge MODEL] [--judge-effort EFFORT] [--trials K] [--max-turns N] [--control]";
+  "--agent PROVIDER/MODEL[#VARIANT] --judge PROVIDER/MODEL[#VARIANT] [--config FILE] [--root DIR] [--trials K] [--control]";
 
 function warnHostRun(): void {
   if (isIsolated()) {
@@ -780,7 +649,7 @@ function warnHostRun(): void {
   }
 
   console.error(
-    "warning: host run; the agent can read this machine's installed skills, plugins, and files, so scores are not isolated. Run in the isolated image: docs/usage.md#isolated-runs",
+    "warning: host run; the agent can read and change this machine's files by absolute path, so scores are not isolated. Run in the isolated image: docs/usage.md#isolated-runs",
   );
 }
 
@@ -792,9 +661,9 @@ function cmdRun(argv: Array<string>): void {
   }
 
   const opts = runOptions(flags);
-  ensureEvalPackages(opts);
+  const opencode = preflight(opts);
   warnHostRun();
-  const o = runScenario(positional[0], opts, resolveRoot(flags));
+  const o = runScenario(positional[0], opts, resolveRoot(flags), opencode);
 
   if (o.stats === undefined) {
     console.error(`ERROR ${o.name}: ${o.error ?? "no usable result"} (promptfoo rc=${o.rc})`);
@@ -816,11 +685,11 @@ function cmdSweep(argv: Array<string>): void {
 
   const root = resolveRoot(flags);
   const opts = runOptions(flags);
-  ensureEvalPackages(opts);
+  const opencode = preflight(opts);
   warnHostRun();
   const all = flags.get("--all") === true;
   const resultsDir = stateDirs(root).results;
-  const wanted = configKey(runConfigOf(opts));
+  const wanted = describeConfig(runConfigOf(opts));
 
   let passed = 0,
     failed = 0,
@@ -828,25 +697,23 @@ function cmdSweep(argv: Array<string>): void {
     skipped = 0;
 
   for (const dir of discoverScenarios(root)) {
-    const name = runNameFor(dir, opts.harness, opts.control);
+    const name = runNameFor(dir, opts.agent, variantFor(dir, opts));
     const resultPath = path.join(resultsDir, `${name}.json`);
 
     if (!all && fs.existsSync(resultPath) && !fs.existsSync(attemptPath(resultPath))) {
-      const raw = readJson(resultPath);
-      const meta = readJson(metaPath(resultPath));
-      const config = resultRunConfig(raw, meta, opts.harness);
-      const verdict = classifyResult(raw, config.trials);
+      const meta = readMeta(metaPath(resultPath));
+
+      const verdict: Verdict =
+        meta === undefined
+          ? { error: "no run metadata" }
+          : classifyResult(readJson(resultPath), meta.trials);
 
       const sameSource =
-        typeof meta === "object" &&
-        meta !== null &&
-        "clean_source" in meta &&
-        meta.clean_source === true &&
-        "skills_tree_sha" in meta &&
-        typeof meta.skills_tree_sha === "string" &&
-        meta.skills_tree_sha === cleanRevision(root);
+        meta?.clean_source === true && meta.skills_tree_sha === cleanRevision(root);
 
-      if ("trials" in verdict && sameSource && configKey(config) === wanted) {
+      const used = meta === undefined ? "" : describeConfig(meta);
+
+      if ("trials" in verdict && sameSource && used === wanted) {
         const stats = aggregateTrials(verdict.trials);
 
         if (stats.pass) {
@@ -862,12 +729,12 @@ function cmdSweep(argv: Array<string>): void {
 
       if ("trials" in verdict) {
         console.log(
-          `RERUN ${name} (results used ${describeConfig(config)})${sameSource ? "" : " — source changed or unverified"}`,
+          `RERUN ${name} (results used ${used})${sameSource ? "" : " — source changed or unverified"}`,
         );
       }
     }
 
-    const o = runScenario(dir, opts, root);
+    const o = runScenario(dir, opts, root, opencode);
 
     if (o.stats === undefined) {
       errored++;
@@ -887,79 +754,61 @@ function cmdSweep(argv: Array<string>): void {
   process.exit(errored > 0 ? 2 : failed > 0 ? 1 : 0);
 }
 
-export interface ScorecardEntry extends TrialStats, RunConfig {
+const VARIANTS: ReadonlyArray<unknown> = ["control", "named", "auto"] satisfies Array<Variant>;
+
+interface Identity {
   skill: string;
   scenario: string;
-  harness: Harness;
-  variant?: Variant;
+  agent: string;
+  variant: Variant;
+}
+
+interface Meta extends Identity, RunConfig {
   skills_tree_sha: string;
+  clean_source: boolean;
+  opencode_version: string;
+}
+
+export interface ScorecardEntry extends Identity, TrialStats, RunConfig {
+  skills_tree_sha: string;
+  opencode_version: string;
   latency_ms: number;
-  tokens: number;
+  steps: number;
+  tool_calls: number;
+  tokens: Omit<Usage, "steps">;
+  judge_tokens: number;
+  cost: number;
 }
 
-export type Variant = "skill" | "control";
+function isIdentity(value: unknown): value is Identity {
+  const v = value as Partial<Identity> | null | undefined;
 
-type Identity = Pick<ScorecardEntry, "skill" | "scenario" | "harness"> & { variant: Variant };
-
-const decodePart = (part: string): string => {
-  if (!part.startsWith("~v2~")) {
-    return part;
-  }
-
-  try {
-    const decoded = decodeURIComponent(part.slice(4));
-
-    return encodeRunNamePart(decoded) === part ? decoded : part;
-  } catch {
-    return part;
-  }
-};
-
-function resultIdentity(file: string, dir: string): Identity {
-  const base = file.replace(/\.json$/, "");
-
-  for (const sidecar of [`${base}.meta.json`, `${file}.attempt`]) {
-    const identity = readJson(path.join(dir, sidecar));
-
-    if (
-      identity !== null &&
-      typeof identity === "object" &&
-      "skill" in identity &&
-      typeof identity.skill === "string" &&
-      "scenario" in identity &&
-      typeof identity.scenario === "string" &&
-      "harness" in identity &&
-      (identity.harness === "claude" || identity.harness === "codex" || identity.harness === "grok")
-    ) {
-      return {
-        skill: identity.skill,
-        scenario: identity.scenario,
-        harness: identity.harness,
-        variant: "variant" in identity && identity.variant === "control" ? "control" : "skill",
-      };
-    }
-  }
-
-  if (/^~v3~[0-9a-f]{64}$/.test(base)) {
-    throw new Error(`missing identity metadata for ${file}`);
-  }
-
-  const unsuffixed = base.replace(/--control$/, "");
-  const variant: Variant = unsuffixed !== base && unsuffixed.includes("--") ? "control" : "skill";
-  const stem = variant === "control" ? unsuffixed : base;
-  const suffix = stem.match(/--(codex|grok)$/);
-
-  const harness: ScorecardEntry["harness"] =
-    suffix === null ? "claude" : (suffix[1] as ScorecardEntry["harness"]);
-
-  const [skill, ...rest] = stem.replace(/--(codex|grok)$/, "").split("--");
-
-  return { skill: decodePart(skill), scenario: decodePart(rest.join("--")), harness, variant };
+  return (
+    typeof v?.skill === "string" &&
+    typeof v.scenario === "string" &&
+    typeof v.agent === "string" &&
+    VARIANTS.includes(v.variant)
+  );
 }
 
-interface Usage {
-  total?: number;
-  assertions?: { total?: number };
+function readMeta(file: string): Meta | undefined {
+  const value = readJson(file);
+  const v = value as Partial<Meta> | null | undefined;
+
+  return isIdentity(value) &&
+    typeof v?.judge === "string" &&
+    typeof v.trials === "number" &&
+    typeof v.isolated === "boolean" &&
+    typeof v.skills_tree_sha === "string"
+    ? (value as Meta)
+    : undefined;
+}
+
+interface Row {
+  latencyMs?: number;
+  cost?: number;
+  tokenUsage?: { assertions?: { total?: number } };
+  response?: { metadata?: { toolCalls?: Array<unknown>; usage?: Usage } };
 }
 
 export function reduceResults(
@@ -970,14 +819,13 @@ export function reduceResults(
   treeSha: string;
   entries: Array<ScorecardEntry>;
   skipped: Array<string>;
-  gradedAt: Map<string, number>;
+  skippedKeys: Set<string>;
   retired: Set<string>;
 } {
   const entries: Array<ScorecardEntry> = [];
   const skipped: Array<string> = [];
+  const skippedKeys = new Set<string>();
   const retired = new Set<string>();
-  const gradedAt = new Map<string, number>();
-  const shas = new Set<string>();
   const files = fs.readdirSync(dir);
 
   const incomplete = new Set(
@@ -987,80 +835,81 @@ export function reduceResults(
   const results = files.filter((f) => f.endsWith(".json") && !f.endsWith(".meta.json"));
 
   for (const f of [...new Set([...results, ...incomplete])].sort()) {
-    let identity: Identity | undefined;
+    const resultPath = path.join(dir, f);
+    const meta = readMeta(metaPath(resultPath));
+    const attempted = readJson(attemptPath(resultPath));
+    const identity = meta ?? (isIdentity(attempted) ? attempted : undefined);
 
-    try {
-      identity = resultIdentity(f, dir);
-    } catch {
-      identity = undefined;
-    }
-
-    if (identity !== undefined && identity.scenario !== "" && !isLive(live, identity)) {
+    if (identity !== undefined && !isLive(live, identity)) {
       retired.add(entryKey(identity));
       continue;
     }
 
-    if (incomplete.has(f)) {
-      console.error(`skipping ${f}: attempt did not complete with a graded result`);
+    const raw = readJson(resultPath);
+
+    const verdict: Verdict = incomplete.has(f)
+      ? { error: "attempt did not complete with a graded result" }
+      : meta === undefined
+        ? { error: "no run metadata" }
+        : classifyResult(raw, meta.trials);
+
+    if (meta === undefined || "error" in verdict) {
+      console.error(`skipping ${f}: ${"error" in verdict ? verdict.error : "no run metadata"}`);
       skipped.push(f);
+
+      if (identity !== undefined) {
+        skippedKeys.add(entryKey(identity));
+      }
+
       continue;
     }
 
-    const raw = readJson(path.join(dir, f));
-    const base = f.replace(/\.json$/, "");
+    const rows = (raw as { results: { results: Array<Row> } }).results.results;
 
-    const meta = readJson(path.join(dir, `${base}.meta.json`)) as
-      | { skills_tree_sha?: unknown }
-      | undefined;
+    const mean = (of: (row: Row) => number | undefined) =>
+      rows.reduce((total, row) => total + (of(row) ?? 0), 0) / rows.length;
 
-    const { skill, scenario, harness, variant } = resultIdentity(f, dir);
-    const config = resultRunConfig(raw, meta, harness);
-    const verdict = classifyResult(raw, config.trials);
+    const usage = (key: keyof Usage) => Math.round(mean((r) => r.response?.metadata?.usage?.[key]));
 
-    if ("error" in verdict) {
-      console.error(`skipping ${f}: ${verdict.error}`);
-      skipped.push(f);
-      continue;
-    }
-
-    const rows = (
-      raw as { results: { results: Array<{ latencyMs?: number; tokenUsage?: Usage }> } }
-    ).results.results;
-
-    const key = entryKey({ skill, scenario, harness, variant });
-    gradedAt.set(key, Math.max(gradedAt.get(key) ?? 0, fs.statSync(path.join(dir, f)).mtimeMs));
-    const sha = typeof meta?.skills_tree_sha === "string" ? meta.skills_tree_sha : "unattested";
-    shas.add(sha);
-    const stats = aggregateTrials(verdict.trials);
     entries.push({
-      skill,
-      scenario,
-      harness,
-      variant,
-      skills_tree_sha: sha,
-      ...stats,
-      ...config,
-      latency_ms: Math.round(rows.reduce((a, r) => a + (r.latencyMs ?? 0), 0) / rows.length),
-      tokens: rows.reduce(
-        (a, r) => a + (r.tokenUsage?.total ?? 0) + (r.tokenUsage?.assertions?.total ?? 0),
-        0,
-      ),
+      skill: meta.skill,
+      scenario: meta.scenario,
+      agent: meta.agent,
+      variant: meta.variant,
+      skills_tree_sha: meta.skills_tree_sha,
+      ...aggregateTrials(verdict.trials),
+      judge: meta.judge,
+      isolated: meta.isolated,
+      opencode_version: meta.opencode_version,
+      latency_ms: Math.round(mean((r) => r.latencyMs)),
+      steps: round4(mean((r) => r.response?.metadata?.usage?.steps)),
+      tool_calls: round4(mean((r) => r.response?.metadata?.toolCalls?.length)),
+      tokens: {
+        first_step_input: usage("first_step_input"),
+        peak_step_input: usage("peak_step_input"),
+        fresh_input: usage("fresh_input"),
+        cache_write: usage("cache_write"),
+        cache_read: usage("cache_read"),
+        output: usage("output"),
+      },
+      judge_tokens: Math.round(mean((r) => r.tokenUsage?.assertions?.total)),
+      cost: mean((r) => r.cost),
     });
   }
 
-  if (shas.size > 1 && !allowMixed) {
+  const treeSha = treeShaOf(entries);
+
+  if (treeSha === "mixed" && !allowMixed) {
     throw new Error(
-      `results span multiple skills-tree revisions (${[...shas].join(", ")}); rerun stale ones or pass --allow-mixed`,
+      `results span multiple skills-tree revisions (${[...new Set(entries.map((e) => e.skills_tree_sha))].join(", ")}); rerun stale ones or pass --allow-mixed`,
     );
   }
 
-  const treeSha = shas.size === 1 ? [...shas][0] : shas.size === 0 ? "none" : "mixed";
-
-  return { treeSha, entries, skipped, gradedAt, retired };
+  return { treeSha, entries, skipped, skippedKeys, retired };
 }
 
-function entryKey(e: Pick<ScorecardEntry, "skill" | "scenario" | "harness" | "variant">): string {
-  return [e.skill, e.scenario, e.harness, e.variant ?? "skill"].join("\0");
+function entryKey(e: Identity): string {
+  return [e.skill, e.scenario, e.agent, e.variant].join("\0");
 }
 
 export function mergeScorecard(
@@ -1137,7 +986,7 @@ function cmdSummarize(argv: Array<string>): void {
   const {
     entries,
     skipped,
-    gradedAt,
+    skippedKeys,
     retired: retiredResults,
   } = reduceResults(dirs.results, flags.get("--allow-mixed") === true, live);
 
@@ -1153,20 +1002,6 @@ function cmdSummarize(argv: Array<string>): void {
   }
 
   const retired = retiredResults.size;
-
-  const skippedKeys = new Set(
-    skipped
-      .map((file) => ({
-        key: entryKey(resultIdentity(file, dirs.results)),
-        modifiedAt: fs.statSync(
-          fs.existsSync(path.join(dirs.results, `${file}.attempt`))
-            ? path.join(dirs.results, `${file}.attempt`)
-            : path.join(dirs.results, file),
-        ).mtimeMs,
-      }))
-      .filter(({ key, modifiedAt }) => (gradedAt.get(key) ?? 0) <= modifiedAt)
-      .map(({ key }) => key),
-  );
 
   if (existing.some((entry) => skippedKeys.has(entryKey(entry)))) {
     throw new Error(
@@ -1213,19 +1048,19 @@ function cmdSummarize(argv: Array<string>): void {
 
   for (const e of merged.entries.filter((x) => x.noisy)) {
     const tag = e.variant === "control" ? ", control" : "";
-    console.log(`NOISY ${e.skill}/${e.scenario} (${e.harness}${tag}) ${formatStats(e)}`);
+    console.log(`NOISY ${e.skill}/${e.scenario} (${e.agent}${tag}) ${formatStats(e)}`);
   }
 
   for (const s of summarizeSkills(merged.entries)) {
     for (const scenario of s.no_lift) {
-      console.log(`NO LIFT ${s.skill}/${scenario} (${s.harness}): passes without the skill`);
+      console.log(`NO LIFT ${s.skill}/${scenario} (${s.agent}): passes without the skill`);
     }
   }
 }
 
 export interface SkillSummary {
   skill: string;
-  harness: string;
+  agent: string;
   scenarios: number;
   pass_all: number;
   pass_rate: number;
@@ -1243,7 +1078,7 @@ export function summarizeSkills(entries: Array<ScorecardEntry>): Array<SkillSumm
   const controls = new Map<string, ScorecardEntry>();
 
   for (const e of entries) {
-    const key = `${e.skill}\0${e.harness}`;
+    const key = `${e.skill}\0${e.agent}`;
 
     if (e.variant === "control") {
       controls.set(`${key}\0${e.scenario}`, e);
@@ -1263,10 +1098,10 @@ export function summarizeSkills(entries: Array<ScorecardEntry>): Array<SkillSumm
 
     return {
       skill: rows[0].skill,
-      harness: rows[0].harness,
+      agent: rows[0].agent,
       scenarios: rows.length,
       pass_all: rows.filter((r) => r.pass).length,
-      pass_rate: mean4(rows.map((r) => r.pass_rate ?? (r.pass ? 1 : 0))),
+      pass_rate: mean4(rows.map((r) => r.pass_rate)),
       score: mean4(rows.map((r) => r.score)),
       noisy: rows.filter((r) => r.noisy).map((r) => r.scenario),
       control_score: controlScore,
@@ -1281,10 +1116,10 @@ export function summarizeSkills(entries: Array<ScorecardEntry>): Array<SkillSumm
 
 function formatSkillTable(rows: Array<SkillSummary>): string {
   const table = [
-    ["skill", "harness", "scenarios", "pass^k", "pass rate", "score", "noisy", "control", "lift"],
+    ["skill", "agent", "scenarios", "pass^k", "pass rate", "score", "noisy", "control", "lift"],
     ...rows.map((r) => [
       r.skill,
-      r.harness,
+      r.agent,
       String(r.scenarios),
       `${r.pass_all}/${r.scenarios}`,
       r.pass_rate.toFixed(2),

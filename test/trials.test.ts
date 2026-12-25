@@ -21,9 +21,10 @@ import {
   linkedSiblings,
   loadScenario,
   materialize,
-  resolvePackageDir,
+  runNameFor,
 } from "../src/scenario.ts";
-import type { RunOptions } from "../src/scenario.ts";
+import type { RunOptions, Variant } from "../src/scenario.ts";
+import { AGENT, fakeOpencode, JUDGE, KEY, providerConfig } from "./opencode.ts";
 
 const here = import.meta.dirname;
 const cli = path.join(here, "..", "src", "cli.ts");
@@ -42,17 +43,28 @@ function runCli(args: Array<string>, env?: NodeJS.ProcessEnv) {
   return { rc: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
 }
 
-function generate(dir: string, opts: Partial<RunOptions>) {
-  return generateRun(
-    scenario,
-    { harness: "claude", judgeModel: "claude-opus-5", ...opts },
+function generate(dir: string, opts: Partial<RunOptions> = {}, scenarioDir = scenario) {
+  const run = generateRun(
+    scenarioDir,
+    { agent: AGENT, judge: JUDGE, config: path.join(dir, "provider.json"), ...opts },
     {
       scratchDir: path.join(dir, "scratch"),
       transformPath: path.join(here, "..", "src", "transform.ts"),
-      grokProviderPath: path.join(here, "..", "src", "grok-provider.ts"),
+      providerPath: path.join(here, "..", "src", "opencode-provider.ts"),
       skillEvidencePath: path.join(here, "..", "src", "skill-evidence.ts"),
     },
   );
+
+  const config = JSON.parse(fs.readFileSync(run.configPath, "utf8"));
+  const workdir: string = config.tests[0].vars.workdir;
+  const skills = path.join(workdir, ".opencode", "skills");
+
+  return {
+    ...run,
+    config,
+    workdir,
+    installed: fs.existsSync(skills) ? fs.readdirSync(skills).sort() : [],
+  };
 }
 
 function row(checklist: number, skillUsed: boolean, extra: object = {}) {
@@ -176,13 +188,39 @@ test("classifyResult: missing trials or assertion components are errors, not gra
   assert.match((classifyResult(bare) as { error: string }).error, /no checklist or skill-used/);
 });
 
-test("reduceResults: a k-trial result becomes one aggregated scorecard row", () => {
+const measured = (input: number, steps: number) => ({
+  cost: input / 1000,
+  response: {
+    metadata: {
+      toolCalls: Array.from({ length: steps - 1 }, () => ({})),
+      usage: {
+        steps,
+        first_step_input: input,
+        peak_step_input: input * 2,
+        fresh_input: input,
+        cache_write: input * 3,
+        cache_read: input * 4,
+        output: 10,
+      },
+    },
+  },
+});
+
+test("reduceResults: a k-trial result becomes one row of means per trial", () => {
   const dir = tmp("reduce-trials");
 
   try {
     fs.writeFileSync(
       path.join(dir, "demo--basic.json"),
-      JSON.stringify({ results: { results: [row(0.8, true), row(0.6, true), row(0.9, true)] } }),
+      JSON.stringify({
+        results: {
+          results: [
+            row(0.8, true, measured(1000, 2)),
+            row(0.6, true, measured(2000, 4)),
+            row(0.9, true, measured(4500, 5)),
+          ],
+        },
+      }),
     );
     fs.writeFileSync(
       path.join(dir, "demo--basic.meta.json"),
@@ -190,20 +228,20 @@ test("reduceResults: a k-trial result becomes one aggregated scorecard row", () 
         skills_tree_sha: "sha1",
         skill: "demo",
         scenario: "basic",
-        harness: "claude",
-        agent_model: "claude-opus-5-5",
-        agent_effort: "medium",
-        judge_model: "claude-opus-5",
-        judge_effort: null,
+        agent: AGENT,
+        variant: "auto",
+        judge: JUDGE,
         trials: 3,
+        isolated: true,
+        opencode_version: "2.6.7",
       }),
     );
     const [e] = reduceResults(dir, false).entries;
     assert.deepEqual(e, {
       skill: "demo",
       scenario: "basic",
-      harness: "claude",
-      variant: "skill",
+      agent: AGENT,
+      variant: "auto",
       skills_tree_sha: "sha1",
       trials: 3,
       pass: false,
@@ -215,37 +253,54 @@ test("reduceResults: a k-trial result becomes one aggregated scorecard row", () 
       skill_used: 3,
       skill_used_rate: 1,
       noisy: true,
-      agent_model: "claude-opus-5-5",
-      agent_effort: "medium",
-      judge_model: "claude-opus-5",
-      judge_effort: null,
-      agent_access: "offline",
-      isolated: false,
+      judge: JUDGE,
+      isolated: true,
+      opencode_version: "2.6.7",
       latency_ms: 1000,
-      tokens: 450,
+      steps: 3.6667,
+      tool_calls: 2.6667,
+      tokens: {
+        first_step_input: 2500,
+        peak_step_input: 5000,
+        fresh_input: 2500,
+        cache_write: 7500,
+        cache_read: 10_000,
+        output: 10,
+      },
+      judge_tokens: 50,
+      cost: 2.5,
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("summarizeSkills: per-skill pass^k, pass rate, mean score, noisy scenarios", () => {
+test("summarizeSkills: one row per skill and agent", () => {
   const base = aggregateTrials([{ score: 0.9, pass: true, skillUsed: true }]);
 
   const e = (skill: string, scenario: string, over: Partial<ScorecardEntry>): ScorecardEntry => ({
     skill,
     scenario,
-    harness: "claude",
+    agent: AGENT,
+    variant: "auto",
     skills_tree_sha: "sha1",
     ...base,
-    agent_model: "m",
-    agent_effort: null,
-    judge_model: "j",
-    judge_effort: null,
-    agent_access: "online",
+    judge: JUDGE,
     isolated: false,
+    opencode_version: "2.6.7",
     latency_ms: 0,
-    tokens: 0,
+    steps: 1,
+    tool_calls: 0,
+    tokens: {
+      first_step_input: 0,
+      peak_step_input: 0,
+      fresh_input: 0,
+      cache_write: 0,
+      cache_read: 0,
+      output: 0,
+    },
+    judge_tokens: 0,
+    cost: 0,
     ...over,
   });
 
@@ -253,12 +308,12 @@ test("summarizeSkills: per-skill pass^k, pass rate, mean score, noisy scenarios"
     summarizeSkills([
       e("a", "one", { pass: true, pass_rate: 1, score: 0.9 }),
       e("a", "two", { pass: false, pass_rate: 0.3333, score: 0.5, noisy: true }),
-      e("b", "one", { pass: false, pass_rate: 0, score: 0.2 }),
+      e("a", "one", { agent: "mock/other", pass: false, pass_rate: 0, score: 0.2 }),
     ]),
     [
       {
         skill: "a",
-        harness: "claude",
+        agent: AGENT,
         scenarios: 2,
         pass_all: 1,
         pass_rate: 0.6667,
@@ -269,8 +324,8 @@ test("summarizeSkills: per-skill pass^k, pass rate, mean score, noisy scenarios"
         no_lift: [],
       },
       {
-        skill: "b",
-        harness: "claude",
+        skill: "a",
+        agent: "mock/other",
         scenarios: 1,
         pass_all: 0,
         pass_rate: 0,
@@ -284,34 +339,33 @@ test("summarizeSkills: per-skill pass^k, pass rate, mean score, noisy scenarios"
   );
 });
 
-const runOpts = (argv: Array<string>) => runOptions(parseArgs(argv).flags);
+const runOpts = (...argv: Array<string>) =>
+  runOptions(parseArgs(["--agent", AGENT, "--judge", JUDGE, "--config", "p.json", ...argv]).flags);
 
-test("runOptions: --trials defaults to 1, --agent-effort is claude-only and validated", () => {
-  assert.equal(runOpts([]).trials, 1);
-  assert.equal(runOpts(["--trials", "3"]).trials, 3);
-  assert.throws(() => runOpts(["--trials", "0"]), /--trials must be a positive integer/);
-  assert.equal(runOpts(["--agent-effort", "medium"]).agentEffort, "medium");
-  assert.equal(runOpts([]).agentEffort, undefined);
-  assert.throws(() => runOpts(["--agent-effort", "extreme"]), /--agent-effort must be low, medium/);
+test("runOptions: one trial by default, the config from --config or the environment", () => {
+  assert.deepEqual(runOpts(), {
+    agent: AGENT,
+    judge: JUDGE,
+    config: path.resolve("p.json"),
+    control: false,
+    trials: 1,
+  });
+  assert.equal(runOpts("--trials", "3").trials, 3);
+  assert.throws(() => runOpts("--trials", "0"), /--trials must be a positive integer/);
 
-  for (const harness of ["codex", "grok"]) {
-    assert.throws(
-      () => runOpts(["--harness", harness, "--agent-effort", "low"]),
-      new RegExp(`--agent-effort is only supported with --harness claude; ${harness}`),
-    );
-  }
-});
-
-test("cli: an unsupported --agent-effort fails before an eval starts", () => {
-  const root = tmp("effort-harness");
+  const saved = process.env.SKILLCHECK_OPENCODE_CONFIG;
 
   try {
-    const r = runCli(["sweep", "--root", root, "--harness", "codex", "--agent-effort", "low"]);
-    assert.equal(r.rc, 1);
-    assert.match(r.stderr, /--agent-effort is only supported with --harness claude/);
-    assert.equal(fs.existsSync(path.join(root, ".agent-plugin-stuff")), false);
+    process.env.SKILLCHECK_OPENCODE_CONFIG = "/etc/skillcheck/opencode.json";
+    const { flags } = parseArgs(["--agent", AGENT, "--judge", JUDGE]);
+    assert.equal(runOptions(flags).config, "/etc/skillcheck/opencode.json");
+    assert.equal(runOpts().config, path.resolve("p.json"), "the flag wins");
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    if (saved === undefined) {
+      delete process.env.SKILLCHECK_OPENCODE_CONFIG;
+    } else {
+      process.env.SKILLCHECK_OPENCODE_CONFIG = saved;
+    }
   }
 });
 
@@ -319,126 +373,111 @@ test("generateRun: k trials get k isolated workdirs, each bound to one provider"
   const dir = tmp("trials-config");
 
   try {
-    const { configPath } = generate(dir, { trials: 3, agentEffort: "medium" });
-    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-
-    const workdirs = config.providers.map(
-      (p: { config: { working_dir: string } }) => p.config.working_dir,
-    );
-
-    assert.equal(new Set(workdirs).size, 3);
+    const { config } = generate(dir, { trials: 3 });
+    const dirs = config.providers.map((p: { config: { dir: string } }) => p.config.dir);
+    assert.equal(new Set(dirs).size, 3);
 
     for (const [i, t] of config.tests.entries()) {
       const label = `trial-${i + 1}`;
       assert.equal(config.providers[i].label, label);
-      assert.equal(config.providers[i].config.effort, "medium");
       assert.deepEqual(t.providers, [label]);
-      assert.equal(t.vars.workdir, workdirs[i]);
-      assert.ok(fs.existsSync(path.join(workdirs[i], "note.md")));
+      assert.equal(t.vars.workdir, path.join(dirs[i], "workdir"));
+      assert.ok(fs.existsSync(path.join(t.vars.workdir, "note.md")));
       assert.ok(fs.existsSync(t.vars.manifest));
     }
 
-    const plain = JSON.parse(fs.readFileSync(generate(dir, {}).configPath, "utf8"));
-    assert.equal(plain.providers.length, 1);
-    assert.equal("effort" in plain.providers[0].config, false);
+    assert.equal(generate(dir).config.providers.length, 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-function spawnedAgents(dir: string, opts: Partial<RunOptions>) {
-  const stub = path.join(dir, "claude-stub.mjs");
-  const log = path.join(dir, "argv.jsonl");
-  fs.writeFileSync(
-    stub,
-    `import fs from "node:fs";
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }) + "\\n");
-process.exit(1);
-`,
-  );
-  const { configPath } = generate(dir, opts);
-  const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-
-  for (const p of config.providers) {
-    p.config.path_to_claude_code_executable = stub;
-  }
-
-  fs.writeFileSync(configPath, JSON.stringify(config));
-  const promptfoo = resolvePackageDir("promptfoo");
-  assert.ok(promptfoo);
-  const out = path.join(dir, "out.json");
-  spawnSync(
-    process.execPath,
-    [
-      path.join(promptfoo, "dist", "src", "entrypoint.js"),
-      "eval",
-      "--no-cache",
-      "--no-progress-bar",
-      "-c",
-      configPath,
-      "-o",
-      out,
-    ],
-    {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        PROMPTFOO_CONFIG_DIR: path.join(dir, "promptfoo"),
-        PROMPTFOO_DISABLE_TELEMETRY: "1",
-        PROMPTFOO_DISABLE_UPDATE: "1",
-      },
-    },
-  );
-
-  const calls = fs
-    .readFileSync(log, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as { argv: Array<string>; cwd: string });
-
-  return { calls, config, result: JSON.parse(fs.readFileSync(out, "utf8")) };
-}
-
 test(
-  "agent effort reaches the spawned Claude Code process of every trial",
+  "run: every trial and judge call goes through OpenCode, end to end",
   { timeout: 60_000 },
   () => {
-    const dir = tmp("effort-spawn");
-    const plainDir = tmp("effort-default");
+    const root = gitRoot();
+    const log = path.join(root, "calls.jsonl");
 
     try {
-      const { calls, config, result } = spawnedAgents(dir, { trials: 2, agentEffort: "low" });
-      assert.equal(calls.length, 2);
+      const run = (verdict: string) =>
+        runCli(
+          [
+            ...["run", path.join(root, "skills/demo/evals/basic"), "--root", root],
+            ...["--agent", AGENT, "--judge", `${JUDGE}#low`, "--trials", "2"],
+          ],
+          {
+            PATH: fakeOpencode(
+              root,
+              `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ model, cwd: process.cwd(), entries: fs.readdirSync("."), prompt }) + "\\n");
+if (model.startsWith("mock/judge-model")) {
+  ${verdict}
+} else {
+  tool("skill", { id: "demo" }, "body");
+  fs.writeFileSync("note.md", "The deploy took eleven minutes. " + process.env.SKILLCHECK_TEST_KEY.length);
+  text("Rewrote note.md");
+  finish("stop", { input: 100, output: 10, cache: { read: 0, write: 900 } }, 0.25);
+}`,
+            ),
+            PROMPTFOO_CONFIG_DIR: path.join(root, "promptfoo"),
+            PROMPTFOO_DISABLE_TELEMETRY: "1",
+            PROMPTFOO_DISABLE_UPDATE: "1",
+            SKILLCHECK_OPENCODE_CONFIG: providerConfig(root),
+            SKILLCHECK_TEST_KEY: KEY,
+          },
+        );
 
-      for (const { argv } of calls) {
-        const effort =
-          argv.find((arg) => arg.startsWith("--effort="))?.slice("--effort=".length) ??
-          (argv.includes("--effort") ? argv[argv.indexOf("--effort") + 1] : undefined);
+      const passed = run(
+        `text('{"reason":"ok","pass":true,"score":1}'); finish("stop", { input: 40, output: 2 });`,
+      );
 
-        assert.equal(effort, "low");
+      assert.equal(passed.rc, 0, passed.stderr);
+
+      const calls = fs
+        .readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .map((l): { model: string; cwd: string; entries: Array<string>; prompt: string } =>
+          JSON.parse(l),
+        );
+
+      const agents = calls.filter((c) => c.model === AGENT);
+      const judges = calls.filter((c) => c.model === `${JUDGE}#low`);
+      assert.equal(agents.length, 2, "one agent call per trial");
+      assert.equal(judges.length, 4, "one judge call per checklist item and trial");
+      assert.equal(new Set(agents.map((c) => c.cwd)).size, 2, "each trial has its own workdir");
+
+      for (const { prompt, entries } of agents) {
+        assert.match(prompt, /^Rewrite the note below/);
+        assert.deepEqual(entries, [".opencode", "note.md"]);
       }
 
+      for (const { prompt, entries } of judges) {
+        assert.match(prompt, /OUTPUT FILE: note\.md[\s\S]*The deploy took eleven minutes/);
+        assert.deepEqual(entries, []);
+      }
+
+      const { results } = stateDirs(root);
+      const [e] = reduceResults(results, false).entries;
       assert.deepEqual(
-        calls.map((c) => fs.realpathSync(c.cwd)).sort(),
-        config.providers.map((p: { config: { working_dir: string } }) =>
-          fs.realpathSync(p.config.working_dir),
-        ),
-        "each trial's agent runs in its own workdir",
+        [e.agent, e.judge, e.variant, e.trials, e.score, e.skill_used, e.opencode_version],
+        [AGENT, `${JUDGE}#low`, "auto", 2, 1, 2, "2.6.7"],
       );
-      assert.match(
-        (classifyResult(result) as { error: string }).error,
-        /^trial \d: .*Claude Code process exited/,
+      assert.deepEqual(
+        [e.steps, e.tool_calls, e.tokens.peak_step_input, e.tokens.output, e.judge_tokens, e.cost],
+        [1, 1, 1000, 10, 84, 0.25],
       );
 
-      const plain = spawnedAgents(plainDir, {});
-      assert.equal(plain.calls.length, 1);
-      assert.equal(
-        plain.calls[0].argv.some((arg) => arg === "--effort" || arg.startsWith("--effort=")),
-        false,
-      );
+      for (const file of fs.readdirSync(results)) {
+        assert.equal(fs.readFileSync(path.join(results, file), "utf8").includes(KEY), false, file);
+      }
+
+      const failed = run('emit({ type: "error", error: { message: "judge down" } });');
+      assert.equal(failed.rc, 2, "a failed judge call is never a score of 0");
+      assert.match(failed.stderr, /ERROR .*trial 1: judge call failed: opencode: judge down/);
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-      fs.rmSync(plainDir, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(stateDirs(root).scratch, { recursive: true, force: true });
     }
   },
 );
@@ -480,13 +519,14 @@ function gitRoot(secondScenario = false): string {
 function writeGraded(
   results: string,
   name: string,
-  config: { agent_effort: string | null; trials: number },
+  config: { agent?: string; judge?: string; trials?: number } = {},
 ): void {
-  const [skill, scenario] = name.split("--");
+  const [skill, scenarioName] = name.split("--");
+  const { agent = AGENT, judge = JUDGE, trials = 1 } = config;
   fs.writeFileSync(
     path.join(results, `${name}.json`),
     JSON.stringify({
-      results: { results: Array.from({ length: config.trials }, () => row(0.9, true)) },
+      results: { results: Array.from({ length: trials }, () => row(0.9, true)) },
     }),
   );
   fs.writeFileSync(
@@ -494,19 +534,18 @@ function writeGraded(
     JSON.stringify({
       skills_tree_sha: "sha1",
       skill,
-      scenario,
-      harness: "claude",
-      agent_model: "claude-opus-5",
-      judge_model: "claude-opus-5",
-      judge_effort: null,
-      agent_access: "online",
+      scenario: scenarioName,
+      agent,
+      variant: "auto",
+      judge,
+      trials,
       isolated: false,
-      ...config,
+      opencode_version: "2.6.7",
     }),
   );
 }
 
-test("summarize: refuses to merge runs with different agent effort or trials", () => {
+test("summarize: refuses to mix judge or trials within one agent, not across agents", () => {
   const root = gitRoot();
 
   try {
@@ -518,26 +557,31 @@ test("summarize: refuses to merge runs with different agent effort or trials", (
 
     const { results, scorecards } = stateDirs(root);
     fs.mkdirSync(results, { recursive: true });
-    writeGraded(results, "demo--one", { agent_effort: "medium", trials: 3 });
-    writeGraded(results, "demo--two", { agent_effort: null, trials: 3 });
+    writeGraded(results, "demo--one", { trials: 3 });
+    writeGraded(results, "demo--two", { trials: 3, judge: `${JUDGE}#low` });
     const refused = runCli(["summarize", "--root", root]);
     assert.equal(refused.rc, 1);
-    assert.match(refused.stderr, /multiple run configurations.*@medium.*--allow-mixed/);
-    assert.equal(fs.existsSync(scorecards), true);
+    assert.match(refused.stderr, /multiple run configurations.*judge-model#low.*--allow-mixed/);
     assert.deepEqual(fs.readdirSync(scorecards), []);
 
     const allowed = runCli(["summarize", "--root", root, "--allow-mixed"]);
     assert.equal(allowed.rc, 0, allowed.stderr);
-    assert.match(allowed.stdout, /demo\s+claude\s+2\s+2\/2\s+1\.00\s+0\.90\s+0/);
+    assert.match(allowed.stdout, /demo\s+mock\/agent-model#high\s+2\s+2\/2\s+1\.00\s+0\.90\s+0/);
 
-    writeGraded(results, "demo--two", { agent_effort: "medium", trials: 3 });
+    writeGraded(results, "demo--two", { trials: 3 });
+    writeGraded(results, "demo--two--other", { agent: "mock/other", judge: `${JUDGE}#low` });
     const [card] = fs.readdirSync(scorecards);
+    const across = runCli(["summarize", "--root", root]);
+    assert.equal(across.rc, 0, across.stderr);
+    assert.match(across.stdout, /demo\s+mock\/agent-model#high\s+2\s/);
+    assert.match(across.stdout, /demo\s+mock\/other\s+1\s/);
+
     const existing = JSON.parse(fs.readFileSync(path.join(scorecards, card), "utf8"));
     existing.scenarios.push({ ...existing.scenarios[0], scenario: "three", trials: 1 });
     fs.writeFileSync(path.join(scorecards, card), JSON.stringify(existing));
-    const legacy = runCli(["summarize", "--root", root]);
-    assert.equal(legacy.rc, 1);
-    assert.match(legacy.stderr, /trials 1.*trials 3|trials 3.*trials 1/);
+    const carried = runCli(["summarize", "--root", root]);
+    assert.equal(carried.rc, 1);
+    assert.match(carried.stderr, /trials 1.*trials 3|trials 3.*trials 1/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -549,7 +593,7 @@ function fakeSweep(root: string, env = process.env) {
     fake,
     `import fs from "node:fs";
 const out = process.argv[process.argv.indexOf("-o") + 1];
-const fail = out.endsWith("demo--basic.json") && fs.existsSync(${JSON.stringify(path.join(root, "fail-basic"))});
+const fail = out.includes("demo--basic--") && fs.existsSync(${JSON.stringify(path.join(root, "fail-basic"))});
 const result = fail ? ${JSON.stringify(row(0.2, true))} : ${JSON.stringify(row(0.95, true))};
 fs.writeFileSync(out, JSON.stringify({ results: { results: [result] } }));
 `,
@@ -562,8 +606,9 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 const spawn = cp.spawnSync;
 cp.spawnSync = (command, args, options) => {
+  if (command !== process.execPath) return spawn(command, args, options);
   const result = spawn(command, [${JSON.stringify(fake)}, ...args.slice(1)], options);
-  if (args.at(-1).endsWith("demo--second.json") && fs.existsSync(${JSON.stringify(path.join(root, "interrupt"))})) {
+  if (args.at(-1).includes("demo--second--") && fs.existsSync(${JSON.stringify(path.join(root, "interrupt"))})) {
     process.kill(process.pid, "SIGKILL");
   }
   return result;
@@ -572,11 +617,26 @@ syncBuiltinESMExports();
 `,
   );
 
-  return (...args: Array<string>) =>
-    spawnSync(process.execPath, ["--import", preload, cli, "sweep", "--root", root, ...args], {
-      encoding: "utf8",
-      env,
-    });
+  const models = { "--agent": AGENT, "--judge": JUDGE };
+
+  return (over: Partial<typeof models> = {}, ...args: Array<string>) =>
+    spawnSync(
+      process.execPath,
+      [
+        ...["--import", preload, cli, "sweep", "--root", root],
+        ...Object.entries({ ...models, ...over }).flat(),
+        ...args,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...env,
+          PATH: fakeOpencode(root),
+          SKILLCHECK_OPENCODE_CONFIG: providerConfig(root),
+          SKILLCHECK_TEST_KEY: KEY,
+        },
+      },
+    );
 }
 
 test("sweep: a parent repository cannot hide edits under --root", () => {
@@ -614,12 +674,13 @@ test("sweep: resuming an interrupted sweep retains a completed failure", () => {
     const first = sweep();
     assert.equal(first.signal, "SIGKILL", first.stderr);
     assert.match(first.stdout, /FAIL {2}demo--basic/);
-    const attempt = path.join(stateDirs(root).results, "demo--second.json.attempt");
+    const second = runNameFor(path.join(root, "skills/demo/evals/second"), AGENT, "auto");
+    const attempt = path.join(stateDirs(root).results, `${second}.json.attempt`);
     assert.ok(fs.existsSync(attempt));
     fs.rmSync(path.join(root, "interrupt"));
     fs.rmSync(path.join(root, "fail-basic"));
     const resumed = sweep();
-    assert.match(resumed.stdout, /SKIP {2}demo--basic \(cached FAIL/);
+    assert.match(resumed.stdout, /SKIP {2}demo--basic\S* \(cached FAIL/);
     assert.match(resumed.stdout, /PASS {2}demo--second/);
     assert.match(resumed.stdout, /1 passed, 1 failed, 0 errored \(1 reused\)/);
     assert.ok(!fs.existsSync(attempt));
@@ -627,7 +688,7 @@ test("sweep: resuming an interrupted sweep retains a completed failure", () => {
     const cached = sweep();
     assert.equal(cached.status, 1);
     assert.match(cached.stdout, /1 passed, 1 failed, 0 errored \(2 reused\)/);
-    assert.equal(sweep("--all").status, 0);
+    assert.equal(sweep({}, "--all").status, 0);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(stateDirs(root).scratch, { recursive: true, force: true });
@@ -638,7 +699,6 @@ test("sweep: skips a result from the same configuration and reruns a changed one
   const root = gitRoot();
 
   try {
-    const { results } = stateDirs(root);
     const sweep = fakeSweep(root);
 
     const initial = sweep();
@@ -679,163 +739,41 @@ test("sweep: skips a result from the same configuration and reruns a changed one
     assert.match(revised.stdout, /PASS {2}demo--basic/);
     assert.match(sweep().stdout, /SKIP {2}demo--basic/);
 
-    const metaFile = path.join(results, "demo--basic.meta.json");
-    const online = JSON.parse(fs.readFileSync(metaFile, "utf8"));
-    const { agent_access: _, ...offline } = online;
-    fs.writeFileSync(metaFile, JSON.stringify(offline));
-    const stale = sweep();
-    assert.equal(stale.status, 0, stale.stderr);
-    assert.match(stale.stdout, /RERUN demo--basic \(results used .*, offline, host\)/);
+    const other = { "--agent": "mock/agent-model#low" };
+    const sideBySide = sweep(other);
+    assert.match(sideBySide.stdout, /PASS {2}demo--basic--mock-agent-model-low--/);
+    assert.doesNotMatch(sideBySide.stdout, /RERUN|SKIP/);
+    assert.match(sweep().stdout, /SKIP {2}demo--basic--mock-agent-model-high--/);
 
-    const changed = sweep("--agent-effort", "medium");
+    const changed = sweep({ "--judge": `${JUDGE}#low` });
     assert.equal(changed.status, 0, changed.stderr);
-    assert.match(changed.stdout, /RERUN demo--basic \(results used agent claude-opus-5, judge/);
-    assert.match(changed.stdout, /PASS {2}demo--basic score=0\.9500/);
-    const meta = JSON.parse(fs.readFileSync(path.join(results, "demo--basic.meta.json"), "utf8"));
-    assert.equal(meta.agent_effort, "medium");
-    assert.equal(meta.aggregate.pass, true);
+    assert.match(
+      changed.stdout,
+      /RERUN demo--basic\S* \(results used judge mock\/judge-model, trials 1, host\)/,
+    );
+    assert.match(changed.stdout, /PASS {2}demo--basic\S* score=0\.9500/);
+
+    const agents = reduceResults(stateDirs(root).results, false).entries.map((e) => [
+      e.agent,
+      e.judge,
+    ]);
+
+    assert.deepEqual(agents, [
+      [AGENT, `${JUDGE}#low`],
+      ["mock/agent-model#low", JUDGE],
+    ]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(stateDirs(root).scratch, { recursive: true, force: true });
   }
 });
 
-test("OpenRouter judges refuse host runs before starting a subject", () => {
-  assert.throws(() => parseArgs(["--judge", "a", "--judge", "b"]), /only be specified once/);
-  assert.throws(() => parseArgs(["--judge=other"]), /unknown flag/);
-
-  const result = runCli(["run", scenario, "--judge", "openrouter:anthropic/claude-opus-5.5"], {
-    SKILLCHECK_ISOLATED: "0",
-  });
-
-  assert.equal(result.rc, 1);
-  assert.match(result.stderr, /require the isolated image/);
+const toolCall = (name: string, input: object, output = "---", is_error = false) => ({
+  toolCalls: [{ name, input, output, is_error }],
 });
 
-test("OpenRouter effort reaches the judge and survives result recovery for both subjects", () => {
-  const dir = tmp("openrouter");
-  const judgeModel = "openrouter:anthropic/claude-opus-5.5";
-
-  try {
-    for (const harness of ["claude", "codex"] as const) {
-      const run = generate(dir, { harness, judgeModel, judgeEffort: "high" });
-      const config = JSON.parse(fs.readFileSync(run.configPath, "utf8"));
-      assert.deepEqual(config.defaultTest.options.provider, {
-        id: "file:///usr/local/lib/node_modules/@uinaf/agent-plugin-stuff/openrouter.mjs",
-        config: { model: judgeModel, passthrough: { reasoning: { effort: "high" } } },
-      });
-      assert.doesNotMatch(JSON.stringify(config.providers), /openrouter:|OPENROUTER_API_KEY/);
-      fs.writeFileSync(
-        path.join(dir, "demo--basic.json"),
-        JSON.stringify({ results: { results: [row(0.9, true)] }, config }),
-      );
-      const [entry] = reduceResults(dir, false).entries;
-      assert.deepEqual([entry.judge_model, entry.judge_effort], [judgeModel, "high"]);
-    }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("subject wrapper drops the judge key before switching users", () => {
-  const dir = tmp("wrapper");
-
-  try {
-    fs.writeFileSync(
-      path.join(dir, "setpriv"),
-      '#!/bin/sh\n[ -z "${OPENROUTER_API_KEY+x}" ] && [ "$ANTHROPIC_AUTH_TOKEN" = subject ]\n',
-      { mode: 0o755 },
-    );
-
-    const child = spawnSync("sh", [path.join(here, "../container/agent-wrapper.sh")], {
-      env: {
-        PATH: `${dir}:/usr/bin:/bin`,
-        OPENROUTER_API_KEY: "judge",
-        ANTHROPIC_AUTH_TOKEN: "subject",
-      },
-    });
-
-    assert.equal(child.status, 0);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("generateRun: a Claude judge carries its effort on both Anthropic paths", () => {
-  const dir = tmp("judge-effort");
-  const saved = process.env.ANTHROPIC_API_KEY;
-
-  try {
-    const judgeOf = (opts: Partial<RunOptions>) =>
-      JSON.parse(fs.readFileSync(generate(dir, opts).configPath, "utf8")).defaultTest.options
-        .provider;
-
-    delete process.env.ANTHROPIC_API_KEY;
-    const sdk = judgeOf({ judgeModel: "claude-opus-5-5", judgeEffort: "high" });
-    assert.equal(sdk.id, "anthropic:claude-agent-sdk");
-    assert.equal(sdk.config.model, "claude-opus-5-5");
-    assert.equal(sdk.config.effort, "high");
-    assert.equal("effort" in judgeOf({ judgeModel: "claude-opus-5-5" }).config, false);
-
-    process.env.ANTHROPIC_API_KEY = "fixture";
-    assert.deepEqual(judgeOf({ judgeModel: "claude-opus-5-5", judgeEffort: "high" }), {
-      id: "anthropic:messages:claude-opus-5-5",
-      config: { effort: "high" },
-    });
-    assert.equal(judgeOf({ judgeModel: "claude-opus-5-5" }), "anthropic:messages:claude-opus-5-5");
-  } finally {
-    if (saved === undefined) {
-      delete process.env.ANTHROPIC_API_KEY;
-    } else {
-      process.env.ANTHROPIC_API_KEY = saved;
-    }
-
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("reduceResults: a Claude judge's effort is recovered from the result config", () => {
-  const dir = tmp("judge-effort-reduce");
-
-  try {
-    fs.writeFileSync(
-      path.join(dir, "demo--basic.json"),
-      JSON.stringify({
-        results: { results: [row(0.9, true)] },
-        config: {
-          providers: [{ config: { model: "claude-opus-5-5", effort: "medium" } }],
-          defaultTest: {
-            options: {
-              provider: { id: "anthropic:messages:claude-opus-5-5", config: { effort: "high" } },
-            },
-          },
-        },
-      }),
-    );
-    const [e] = reduceResults(dir, false).entries;
-    assert.deepEqual(
-      [e.agent_model, e.agent_effort, e.judge_model, e.judge_effort],
-      ["claude-opus-5-5", "medium", "claude-opus-5-5", "high"],
-    );
-
-    const qualified = {
-      id: "anthropic:messages:claude-opus-5-5",
-      config: { reasoning_effort: "high" },
-    };
-
-    const raw = JSON.parse(fs.readFileSync(path.join(dir, "demo--basic.json"), "utf8"));
-    raw.config.defaultTest.options.provider = qualified;
-    fs.writeFileSync(path.join(dir, "demo--basic.json"), JSON.stringify(raw));
-    const [q] = reduceResults(dir, false).entries;
-    assert.deepEqual([q.judge_model, q.judge_effort], [qualified.id, "high"]);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-const readCall = (file_path: string, is_error: boolean | undefined = false, output = "---") => ({
-  toolCalls: [{ name: "Read", input: { file_path }, is_error, output }],
-});
+const readCall = (file: string, is_error = false) =>
+  toolCall("read", { path: file }, "---", is_error);
 
 test("skill evidence: a skill call or a read of the installed SKILL.md", async () => {
   const { default: assertSkillUsed } = await import("../src/skill-evidence.ts");
@@ -843,49 +781,50 @@ test("skill evidence: a skill call or a read of the installed SKILL.md", async (
 
   try {
     const workdir = path.join(dir, "workdir");
-    fs.mkdirSync(path.join(workdir, ".claude", "skills", "demo"), { recursive: true });
-    fs.writeFileSync(path.join(workdir, ".claude", "skills", "demo", "SKILL.md"), "x");
+    fs.mkdirSync(path.join(workdir, ".opencode", "skills", "demo"), { recursive: true });
+    fs.writeFileSync(path.join(workdir, ".opencode", "skills", "demo", "SKILL.md"), "x");
     fs.mkdirSync(path.join(dir, "source", "demo"), { recursive: true });
     fs.writeFileSync(path.join(dir, "source", "demo", "SKILL.md"), "x");
 
     const check = (metadata: object, required = true) =>
       assertSkillUsed("", { vars: { workdir }, config: { skill: "demo", required }, metadata });
 
-    assert.deepEqual(check({ skillCalls: [{ name: "demo" }] }), {
+    assert.deepEqual(check(toolCall("skill", { id: "demo" })), {
       pass: true,
       score: 1,
       reason: "skill used: skill call demo",
     });
-    const installed = path.join(workdir, ".claude", "skills", "demo", "SKILL.md");
+    const installed = path.join(workdir, ".opencode", "skills", "demo", "SKILL.md");
     assert.equal(check(readCall(installed)).pass, true);
-    assert.equal(check(readCall(".claude/skills/demo/SKILL.md")).pass, true, "relative to workdir");
-    assert.equal(check(readCall(installed, true)).pass, false, "a failed read is no evidence");
     assert.equal(
-      check({ toolCalls: [{ name: "Read", input: { file_path: installed } }] }).pass,
-      false,
-      "an unfinished read is no evidence",
+      check(readCall(".opencode/skills/demo/SKILL.md")).pass,
+      true,
+      "relative to workdir",
     );
+    assert.equal(check(readCall(installed, true)).pass, false, "a failed read is no evidence");
+    assert.equal(check(toolCall("skill", { id: "demo" }, "denied", true)).pass, false);
+    assert.equal(check(toolCall("glob", { path: installed })).pass, false, "a listing is no read");
 
     const linked = path.join(dir, "linked");
-    fs.mkdirSync(path.join(linked, ".claude", "skills", "demo"), { recursive: true });
+    fs.mkdirSync(path.join(linked, ".opencode", "skills", "demo"), { recursive: true });
     const source = path.join(dir, "source", "demo", "SKILL.md");
-    fs.symlinkSync(source, path.join(linked, ".claude", "skills", "demo", "SKILL.md"));
+    fs.symlinkSync(source, path.join(linked, ".opencode", "skills", "demo", "SKILL.md"));
 
-    const viaLink = (file_path: string) =>
+    const viaLink = (file: string) =>
       assertSkillUsed("", {
         vars: { workdir: linked },
         config: { skill: "demo", required: true },
-        metadata: readCall(file_path),
+        metadata: readCall(file),
       }).pass;
 
     assert.equal(viaLink(source), false);
-    assert.equal(viaLink(".claude/skills/demo/SKILL.md"), true);
+    assert.equal(viaLink(".opencode/skills/demo/SKILL.md"), true);
     assert.equal(
       check(readCall(path.join(dir, "source", "demo", "SKILL.md"))).pass,
       false,
       "the skill's source outside the workdir is not the installed copy",
     );
-    assert.equal(check({ skillCalls: [{ name: "other" }] }).pass, false);
+    assert.equal(check(toolCall("skill", { id: "other" })).pass, false);
     assert.equal(check({}).pass, false);
 
     assert.deepEqual(check({}, false), {
@@ -917,33 +856,40 @@ test("classifyResult: optional skill use passes but still reports the skill as u
   });
 });
 
+function demoRoot(dir: string, hidden = false) {
+  const skillDir = path.join(dir, "skills", "demo");
+  fs.cpSync(path.join(here, "fixtures", "clean", "skills", "demo"), skillDir, { recursive: true });
+
+  if (hidden) {
+    const md = path.join(skillDir, "SKILL.md");
+    const text = fs.readFileSync(md, "utf8");
+    fs.writeFileSync(md, text.replace("---\n", "---\ndisable-model-invocation: true\n"));
+  }
+
+  const scenarioDir = path.join(skillDir, "evals", "basic");
+  const criteriaPath = path.join(scenarioDir, "criteria.json");
+  const criteria = JSON.parse(fs.readFileSync(criteriaPath, "utf8"));
+
+  return {
+    skillDir,
+    scenarioDir,
+    amend: (extra: object) =>
+      fs.writeFileSync(criteriaPath, JSON.stringify({ ...criteria, ...extra })),
+  };
+}
+
 test("generateRun: skill_use optional is carried to the assertion and validated", () => {
   const dir = tmp("skill-use");
 
   try {
-    const skillDir = path.join(dir, "skills", "demo");
-    fs.cpSync(path.join(here, "fixtures", "clean", "skills", "demo"), skillDir, {
-      recursive: true,
-    });
-    const criteriaPath = path.join(skillDir, "evals", "basic", "criteria.json");
-    const criteria = JSON.parse(fs.readFileSync(criteriaPath, "utf8"));
-
-    const paths = {
-      scratchDir: path.join(dir, "scratch"),
-      transformPath: path.join(here, "..", "src", "transform.ts"),
-      grokProviderPath: path.join(here, "..", "src", "grok-provider.ts"),
-      skillEvidencePath: path.join(here, "..", "src", "skill-evidence.ts"),
-    };
-
-    const opts = { harness: "claude" as const, judgeModel: "claude-opus-5" };
-    fs.writeFileSync(criteriaPath, JSON.stringify({ ...criteria, skill_use: "optional" }));
-    const { configPath } = generateRun(path.join(skillDir, "evals", "basic"), opts, paths);
-    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    const { scenarioDir, amend } = demoRoot(dir);
+    amend({ skill_use: "optional" });
+    const { config } = generate(dir, {}, scenarioDir);
     assert.equal(config.tests[0].assert[1].config.required, false);
 
-    fs.writeFileSync(criteriaPath, JSON.stringify({ ...criteria, skill_use: "sometimes" }));
+    amend({ skill_use: "sometimes" });
     assert.throws(
-      () => generateRun(path.join(skillDir, "evals", "basic"), opts, paths),
+      () => generate(dir, {}, scenarioDir),
       /skill_use must be "required", "optional", or "forbidden"/,
     );
   } finally {
@@ -982,80 +928,54 @@ test("skill evidence: metadata is also read from providerResponse", async () => 
   const result = assertSkillUsed("", {
     vars: { workdir: "/nonexistent" },
     config: { skill: "demo", required: true },
-    providerResponse: { metadata: { skillCalls: [{ name: "demo" }] } },
+    providerResponse: { metadata: toolCall("skill", { id: "demo" }) },
   });
 
   assert.equal(result.pass, true);
 });
 
-const parseJsonFile = (p: string) => JSON.parse(fs.readFileSync(p, "utf8"));
-
 test("control: installs no skill, drops the hidden invocation, never requires skill use", () => {
   const dir = tmp("control");
 
   try {
-    const skillDir = path.join(dir, "skills", "demo");
-    fs.cpSync(path.join(here, "fixtures", "clean", "skills", "demo"), skillDir, {
-      recursive: true,
-    });
-    const md = path.join(skillDir, "SKILL.md");
-    fs.writeFileSync(
-      md,
-      fs.readFileSync(md, "utf8").replace(/^---\n/, "---\ndisable-model-invocation: true\n"),
+    const { scenarioDir } = demoRoot(dir, true);
+    const named = generate(dir, {}, scenarioDir);
+    const control = generate(dir, { control: true }, scenarioDir);
+    assert.deepEqual([named.variant, control.variant], ["named", "control"]);
+    assert.notEqual(named.name, control.name);
+
+    assert.deepEqual(fs.readdirSync(control.workdir), ["note.md"]);
+    assert.deepEqual(named.installed, ["demo"]);
+
+    const task: string = named.config.tests[0].vars.task;
+    const plain: string = control.config.tests[0].vars.task;
+    assert.match(
+      task,
+      /^Use the demo skill for this task\. Read \.opencode\/skills\/demo\/SKILL\.md/,
     );
-    const scenarioDir = path.join(skillDir, "evals", "basic");
+    assert.ok(task.endsWith(plain));
+    assert.match(plain, /^Rewrite the note below/);
+    assert.doesNotMatch(
+      fs.readFileSync(path.join(named.workdir, ".opencode/skills/demo/SKILL.md"), "utf8"),
+      /disable-model-invocation/,
+    );
 
-    const paths = {
-      scratchDir: path.join(dir, "scratch"),
-      transformPath: path.join(here, "..", "src", "transform.ts"),
-      grokProviderPath: path.join(here, "..", "src", "grok-provider.ts"),
-      skillEvidencePath: path.join(here, "..", "src", "skill-evidence.ts"),
-    };
+    assert.equal(named.config.tests[0].assert[1].config.required, true);
+    assert.equal(control.config.tests[0].assert[1].config.required, false);
+    assert.deepEqual(control.config.providers[0].config.model, AGENT, "same agent, same tools");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
-    const base = { harness: "claude" as const, judgeModel: "claude-opus-5" };
-    const withSkill = generateRun(scenarioDir, base, paths);
-    const control = generateRun(scenarioDir, { ...base, control: true }, paths);
-    assert.equal(withSkill.name, "demo--basic");
-    assert.equal(control.name, "demo--basic--control");
+test("a model-invocable skill gets the plain task", () => {
+  const dir = tmp("auto");
 
-    const skillConfig = parseJsonFile(withSkill.configPath);
-    const controlConfig = parseJsonFile(control.configPath);
-    const workdir = controlConfig.providers[0].config.working_dir;
-    assert.equal(fs.existsSync(path.join(workdir, ".claude")), false);
-    assert.ok(fs.existsSync(path.join(workdir, "note.md")));
-
-    for (const harness of ["claude", "codex", "grok"] as const) {
-      const installed =
-        harness === "claude" ? withSkill : generateRun(scenarioDir, { ...base, harness }, paths);
-
-      const config = parseJsonFile(installed.configPath);
-      const { task, workdir: cwd } = config.tests[0].vars;
-      const entry = task.match(/\.(?:agents|grok|claude)\/skills\/demo\/SKILL\.md/)?.[0];
-      assert.ok(entry, harness);
-      assert.ok(fs.existsSync(path.join(cwd, entry)));
-      assert.equal(task.endsWith(controlConfig.tests[0].vars.task), true);
-      assert.ok(!controlConfig.tests[0].vars.task.includes(entry));
-    }
-
-    assert.doesNotMatch(controlConfig.tests[0].vars.task, /Use the demo skill/);
-    assert.deepEqual(skillConfig.providers[0].config.skills, ["demo"]);
-    assert.equal("skills" in controlConfig.providers[0].config, false);
-    assert.equal(skillConfig.tests[0].assert[1].config.required, true);
-    assert.equal(controlConfig.tests[0].assert[1].config.required, false);
-
-    for (const tool of ["Bash", "WebFetch", "WebSearch"]) {
-      assert.ok(controlConfig.providers[0].config.append_allowed_tools.includes(tool));
-    }
-
-    for (const harness of ["codex", "grok"] as const) {
-      const c = generateRun(scenarioDir, { ...base, harness, control: true }, paths);
-      assert.equal(c.name, `demo--basic--${harness}--control`);
-      const wd = parseJsonFile(c.configPath).providers[0].config.working_dir;
-
-      for (const root of [".claude", ".agents", ".grok"]) {
-        assert.equal(fs.existsSync(path.join(wd, root)), false, `${harness} ${root}`);
-      }
-    }
+  try {
+    const auto = generate(dir);
+    const control = generate(dir, { control: true });
+    assert.equal(auto.variant, "auto");
+    assert.equal(auto.config.tests[0].vars.task, control.config.tests[0].vars.task);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -1065,7 +985,7 @@ test("control: rows pair with their skill rows into lift and no-lift scenarios",
   const dir = tmp("control-reduce");
 
   try {
-    const write = (name: string, scenario: string, variant: string, score: number) => {
+    const write = (name: string, scenario: string, variant: Variant, score: number) => {
       fs.writeFileSync(
         path.join(dir, `${name}.json`),
         JSON.stringify({ results: { results: [{ ...row(score, true), success: score >= 0.7 }] } }),
@@ -1076,26 +996,29 @@ test("control: rows pair with their skill rows into lift and no-lift scenarios",
           skills_tree_sha: "sha1",
           skill: "demo",
           scenario,
-          harness: "claude",
+          agent: AGENT,
           variant,
+          judge: JUDGE,
+          trials: 1,
+          isolated: false,
         }),
       );
     };
 
-    write("demo--a", "a", "skill", 0.9);
+    write("demo--a", "a", "auto", 0.9);
     write("demo--a--control", "a", "control", 0.4);
-    write("demo--b", "b", "skill", 0.95);
+    write("demo--b", "b", "named", 0.95);
     write("demo--b--control", "b", "control", 0.85);
-    write("demo--c", "c", "skill", 0.8);
+    write("demo--c", "c", "auto", 0.8);
     const { entries } = reduceResults(dir, false);
     assert.deepEqual(
       entries.map((e) => [e.scenario, e.variant]),
       [
         ["a", "control"],
-        ["a", "skill"],
+        ["a", "auto"],
         ["b", "control"],
-        ["b", "skill"],
-        ["c", "skill"],
+        ["b", "named"],
+        ["c", "auto"],
       ],
     );
     const [s] = summarizeSkills(entries);
@@ -1108,60 +1031,6 @@ test("control: rows pair with their skill rows into lift and no-lift scenarios",
   }
 });
 
-test("control: an unattested control result keeps its variant and harness", () => {
-  const dir = tmp("control-legacy");
-
-  try {
-    for (const name of ["demo--basic--codex--control", "demo--basic--control", "demo--control"]) {
-      fs.writeFileSync(
-        path.join(dir, `${name}.json`),
-        JSON.stringify({ results: { results: [{ ...row(0.8, true), success: true }] } }),
-      );
-    }
-
-    const rows = reduceResults(dir, false).entries.map((e) => [
-      e.skill,
-      e.scenario,
-      e.harness,
-      e.variant,
-    ]);
-
-    assert.deepEqual(rows, [
-      ["demo", "basic", "codex", "control"],
-      ["demo", "basic", "claude", "control"],
-      ["demo", "control", "claude", "skill"],
-    ]);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("codex: each run gets a home with the login and none of the operator's skills", async () => {
-  const { privateCodexHome } = await import("../src/scenario.ts");
-  const dir = tmp("codex-home");
-  const saved = process.env.CODEX_HOME;
-
-  try {
-    const source = path.join(dir, "operator");
-    fs.mkdirSync(path.join(source, "skills", "demo"), { recursive: true });
-    fs.writeFileSync(path.join(source, "config.toml"), "model = 'x'\n");
-    fs.writeFileSync(path.join(source, "AGENTS.md"), "operator guidance\n");
-    process.env.CODEX_HOME = source;
-    const home = path.join(dir, "run", "codex-home");
-    privateCodexHome(home);
-    assert.deepEqual(fs.readdirSync(home), ["config.toml"]);
-    assert.equal(fs.readFileSync(path.join(home, "config.toml"), "utf8"), "model = 'x'\n");
-  } finally {
-    if (saved === undefined) {
-      delete process.env.CODEX_HOME;
-    } else {
-      process.env.CODEX_HOME = saved;
-    }
-
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("summarize: drops carried and fresh rows for scenarios no longer in the tree", () => {
   const root = gitRoot();
 
@@ -1169,8 +1038,8 @@ test("summarize: drops carried and fresh rows for scenarios no longer in the tre
     const { results, scorecards } = stateDirs(root);
     fs.mkdirSync(results, { recursive: true });
     fs.mkdirSync(scorecards, { recursive: true });
-    writeGraded(results, "demo--basic", { agent_effort: null, trials: 1 });
-    writeGraded(results, "demo--gone", { agent_effort: null, trials: 1 });
+    writeGraded(results, "demo--basic");
+    writeGraded(results, "demo--gone");
     const card = path.join(scorecards, `${new Date().toISOString().slice(0, 10)}.json`);
     fs.writeFileSync(card, JSON.stringify({ scenarios: [] }));
     const first = runCli(["summarize", "--root", root]);
@@ -1206,8 +1075,8 @@ test("summarize: a retired scenario's stale revision or failed attempt does not 
   try {
     const { results, scorecards } = stateDirs(root);
     fs.mkdirSync(results, { recursive: true });
-    writeGraded(results, "demo--basic", { agent_effort: null, trials: 1 });
-    writeGraded(results, "demo--gone", { agent_effort: null, trials: 1 });
+    writeGraded(results, "demo--basic");
+    writeGraded(results, "demo--gone");
     const meta = path.join(results, "demo--gone.meta.json");
     fs.writeFileSync(
       meta,
@@ -1215,7 +1084,7 @@ test("summarize: a retired scenario's stale revision or failed attempt does not 
     );
     fs.writeFileSync(
       path.join(results, "demo--renamed.json.attempt"),
-      JSON.stringify({ skill: "demo", scenario: "renamed", harness: "claude" }),
+      JSON.stringify({ skill: "demo", scenario: "renamed", agent: AGENT, variant: "auto" }),
     );
     const card = path.join(scorecards, `${new Date().toISOString().slice(0, 10)}.json`);
     fs.mkdirSync(scorecards, { recursive: true });
@@ -1236,7 +1105,7 @@ test("summarize: deleting the last scenario drops its rows too", () => {
   try {
     const { results } = stateDirs(root);
     fs.mkdirSync(results, { recursive: true });
-    writeGraded(results, "demo--basic", { agent_effort: null, trials: 1 });
+    writeGraded(results, "demo--basic");
     fs.rmSync(path.join(root, "skills", "demo", "evals"), { recursive: true });
     const r = runCli(["summarize", "--root", root]);
     assert.equal(r.rc, 0, r.stderr);
@@ -1254,7 +1123,7 @@ test("summarize: an unrelated cli/ directory does not make a results-only root l
     const { results } = stateDirs(root);
     fs.mkdirSync(results, { recursive: true });
     fs.mkdirSync(path.join(root, "cli", "tool", "src"), { recursive: true });
-    writeGraded(results, "demo--basic", { agent_effort: null, trials: 1 });
+    writeGraded(results, "demo--basic");
     const r = runCli(["summarize", "--root", root]);
     assert.equal(r.rc, 0, r.stderr);
     assert.match(r.stdout, /1 scenario\(s\)/);
@@ -1270,8 +1139,8 @@ test("summarize: a retired row counts once, and a stray JSON file still warns", 
     const { results, scorecards } = stateDirs(root);
     fs.mkdirSync(results, { recursive: true });
     fs.mkdirSync(scorecards, { recursive: true });
-    writeGraded(results, "demo--basic", { agent_effort: null, trials: 1 });
-    writeGraded(results, "demo--gone", { agent_effort: null, trials: 1 });
+    writeGraded(results, "demo--basic");
+    writeGraded(results, "demo--gone");
     fs.writeFileSync(path.join(results, "notes.json"), JSON.stringify({ hello: 1 }));
     const first = runCli(["summarize", "--root", root]);
     assert.equal(first.rc, 0, first.stderr);
@@ -1328,101 +1197,63 @@ test("materialize: linked sibling skills are installed transitively, without eva
     fs.symlinkSync(path.join(dir, "elsewhere"), path.join(skills, "out"));
     write("unlinked/SKILL.md", "---\nname: unlinked\ndescription: u\n---\n");
 
-    const paths = {
-      scratchDir: path.join(dir, "scratch"),
-      transformPath: path.join(here, "..", "src", "transform.ts"),
-      grokProviderPath: path.join(here, "..", "src", "grok-provider.ts"),
-      skillEvidencePath: path.join(here, "..", "src", "skill-evidence.ts"),
-    };
-
     const scenarioDir = path.join(skills, "demo", "evals", "basic");
-    const base = { harness: "codex" as const, judgeModel: "claude-opus-5" };
 
-    const wd = (control: boolean) =>
-      JSON.parse(
-        fs.readFileSync(generateRun(scenarioDir, { ...base, control }, paths).configPath, "utf8"),
-      ).providers[0].config.working_dir;
-
-    const workdir = wd(false);
-
-    for (const root of [".claude", ".agents"]) {
-      assert.deepEqual(fs.readdirSync(path.join(workdir, root, "skills")).sort(), [
-        "b",
-        "c",
-        "demo",
-        "e",
-        "f",
-      ]);
-      assert.equal(fs.existsSync(path.join(workdir, root, "skills", "b", "evals")), false);
-      assert.ok(fs.existsSync(path.join(workdir, root, "skills", "b", "references", "x.md")));
-    }
-
-    assert.equal(fs.existsSync(path.join(wd(true), ".agents")), false);
+    const { installed, workdir } = generate(dir, {}, scenarioDir);
+    assert.deepEqual(installed, ["b", "c", "demo", "e", "f"]);
+    const sibling = path.join(workdir, ".opencode", "skills", "b");
+    assert.equal(fs.existsSync(path.join(sibling, "evals")), false);
+    assert.ok(fs.existsSync(path.join(sibling, "references", "x.md")));
+    assert.deepEqual(generate(dir, { control: true }, scenarioDir).installed, []);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("codex: the run's HOME hides the operator's user-level skills and keeps the rest", () => {
-  const dir = tmp("home");
-  const saved = process.env.HOME;
-
-  try {
-    const operator = path.join(dir, "operator");
-    fs.mkdirSync(path.join(operator, ".agents", "skills", "demo"), { recursive: true });
-    fs.writeFileSync(
-      path.join(operator, ".agents", "skills", "demo", "SKILL.md"),
-      "installed copy\n",
-    );
-    fs.mkdirSync(path.join(operator, ".codex"));
-    fs.mkdirSync(path.join(operator, ".claude", "skills", "demo"), { recursive: true });
-    fs.mkdirSync(path.join(operator, ".config", "gateway"), { recursive: true });
-    fs.writeFileSync(path.join(operator, ".config", "gateway", "auth.json"), "{}");
-    process.env.HOME = operator;
-
-    const config = JSON.parse(
-      fs.readFileSync(generate(dir, { harness: "codex", control: true }).configPath, "utf8"),
-    );
-
-    assert.deepEqual(config.providers[0].config.cli_config, { features: { plugins: false } });
-    const home = config.providers[0].config.cli_env.HOME;
-    assert.deepEqual(fs.readdirSync(home), [".config"]);
-    assert.ok(fs.existsSync(path.join(home, ".config", "gateway", "auth.json")));
-    assert.equal(fs.existsSync(path.join(home, ".agents")), false);
-  } finally {
-    if (saved === undefined) {
-      delete process.env.HOME;
-    } else {
-      process.env.HOME = saved;
-    }
-
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test("isolated image: the env marker alone on a host claims nothing", () => {
-  const dir = tmp("isolated");
   const saved = process.env.SKILLCHECK_ISOLATED;
 
   try {
-    const provider = () =>
-      JSON.parse(fs.readFileSync(generate(dir, { harness: "codex" }).configPath, "utf8"))
-        .providers[0].config;
-
     delete process.env.SKILLCHECK_ISOLATED;
-    assert.equal(runConfigOf({ harness: "codex", judgeModel: "j" }).isolated, false);
-    assert.equal(provider().sandbox_mode, "workspace-write");
+    assert.equal(runConfigOf(runOpts()).isolated, false);
     process.env.SKILLCHECK_ISOLATED = "1";
-    const container = fs.existsSync("/.dockerenv") || fs.existsSync("/run/.containerenv");
-    assert.equal(runConfigOf({ harness: "codex", judgeModel: "j" }).isolated, container);
-    assert.equal(provider().sandbox_mode, container ? "danger-full-access" : "workspace-write");
+
+    const container =
+      (fs.existsSync("/.dockerenv") || fs.existsSync("/run/.containerenv")) &&
+      process.getuid?.() === 0;
+
+    assert.equal(runConfigOf(runOpts()).isolated, container);
   } finally {
     if (saved === undefined) {
       delete process.env.SKILLCHECK_ISOLATED;
     } else {
       process.env.SKILLCHECK_ISOLATED = saved;
     }
+  }
+});
 
+test("materialize: input files cannot escape or reach what OpenCode loads", () => {
+  const dir = tmp("reserved");
+
+  try {
+    const { scenarioDir } = demoRoot(dir);
+
+    for (const [name, message] of [
+      ["../outside.md", /escapes workdir/],
+      [".opencode/skills/x/SKILL.md", /reserved path/],
+      ["opencode.json", /reserved path/],
+      ["opencode.jsonc", /reserved path/],
+      [".claude/skills/x/SKILL.md", /reserved path/],
+      [".agents/skills/x/SKILL.md", /reserved path/],
+      ["node_modules/x/index.js", /reserved path/],
+    ] as const) {
+      fs.writeFileSync(
+        path.join(scenarioDir, "task.md"),
+        `Do it.\n\n======= FILE: ${name} =======\nx\n======= END FILE =======\n`,
+      );
+      assert.throws(() => generate(dir, {}, scenarioDir), message, name);
+    }
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -1431,8 +1262,7 @@ test("generateRun: the config and manifests that carry criteria are owner-only",
   const dir = tmp("modes");
 
   try {
-    const { configPath } = generate(dir, { trials: 2 });
-    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    const { config, configPath } = generate(dir, { trials: 2 });
     assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
 
     for (const t of config.tests) {
@@ -1453,26 +1283,17 @@ test("skill evidence: shell output carrying the installed SKILL.md's opening", a
     const md =
       "---\nname: demo\ndescription: Prepare an independent review contract.\n---\nbody text";
 
-    fs.mkdirSync(path.join(workdir, ".claude", "skills", "demo"), { recursive: true });
-    fs.writeFileSync(path.join(workdir, ".claude", "skills", "demo", "SKILL.md"), md);
+    fs.mkdirSync(path.join(workdir, ".opencode", "skills", "demo"), { recursive: true });
+    fs.writeFileSync(path.join(workdir, ".opencode", "skills", "demo", "SKILL.md"), md);
 
     const check = (output: string, is_error = false) =>
       assertSkillUsed("", {
         vars: { workdir },
         config: { skill: "demo", required: true },
-        metadata: {
-          toolCalls: [
-            {
-              name: "Bash",
-              input: { command: "for f in $(find .claude -type f); do cat $f; done" },
-              is_error,
-              output,
-            },
-          ],
-        },
+        metadata: toolCall("shell", { command: "cat .opencode/skills/*/*" }, output, is_error),
       });
 
-    assert.equal(check(`== .claude/skills/demo/SKILL.md\n${md}\n`).pass, true);
+    assert.equal(check(`== .opencode/skills/demo/SKILL.md\n${md}\n`).pass, true);
     assert.equal(check(md, true).pass, false, "a failed command is no evidence");
     assert.equal(check("---\nname: demo\n---").pass, false, "a name alone is no evidence");
   } finally {
@@ -1492,9 +1313,6 @@ test("install: alternatives sit beside the skill, and forbidden use fails when i
       fs.writeFileSync(path.join(skills, rel), text);
     };
 
-    fs.cpSync(path.join(here, "fixtures", "clean", "skills", "demo"), path.join(skills, "demo"), {
-      recursive: true,
-    });
     write("near/SKILL.md", "---\nname: near\ndescription: n\n---\nSee [x](../x/SKILL.md).\n");
     write("near/evals/s/criteria.json", "{}");
     write("x/SKILL.md", "---\nname: x\ndescription: x\n---\n");
@@ -1503,56 +1321,20 @@ test("install: alternatives sit beside the skill, and forbidden use fails when i
     fs.mkdirSync(path.join(skills, "mdlink"));
     fs.symlinkSync(path.join(skills, "x", "SKILL.md"), path.join(skills, "mdlink", "SKILL.md"));
 
-    const paths = {
-      scratchDir: path.join(dir, "scratch"),
-      transformPath: path.join(here, "..", "src", "transform.ts"),
-      grokProviderPath: path.join(here, "..", "src", "grok-provider.ts"),
-      skillEvidencePath: path.join(here, "..", "src", "skill-evidence.ts"),
-    };
-
-    const scenarioDir = path.join(skills, "demo", "evals", "basic");
-    const criteriaPath = path.join(scenarioDir, "criteria.json");
-    const criteria = JSON.parse(fs.readFileSync(criteriaPath, "utf8"));
+    const { scenarioDir, amend } = demoRoot(dir);
 
     const run = (extra: object, opts: Partial<RunOptions> = {}) => {
-      fs.writeFileSync(criteriaPath, JSON.stringify({ ...criteria, ...extra }));
+      amend(extra);
 
-      const config = JSON.parse(
-        fs.readFileSync(
-          generateRun(
-            scenarioDir,
-            { harness: "claude", judgeModel: "claude-opus-5", ...opts },
-            paths,
-          ).configPath,
-          "utf8",
-        ),
-      );
-
-      const workdir = config.providers[0].config.working_dir;
-
-      return {
-        config,
-        installed: fs.existsSync(path.join(workdir, ".claude"))
-          ? fs.readdirSync(path.join(workdir, ".claude", "skills")).sort()
-          : [],
-      };
+      return generate(dir, opts, scenarioDir);
     };
 
     const listed = run({ install: ["near"], skill_use: "forbidden" });
     assert.deepEqual(listed.installed, ["demo", "near", "x"], "an alternative brings its links");
     assert.equal(
-      fs.existsSync(
-        path.join(
-          listed.config.providers[0].config.working_dir,
-          ".claude",
-          "skills",
-          "near",
-          "evals",
-        ),
-      ),
+      fs.existsSync(path.join(listed.workdir, ".opencode", "skills", "near", "evals")),
       false,
     );
-    assert.deepEqual(listed.config.providers[0].config.skills, ["demo", "near"]);
     assert.deepEqual(listed.config.tests[0].assert[1].config, {
       skill: "demo",
       required: false,
@@ -1568,40 +1350,24 @@ test("install: alternatives sit beside the skill, and forbidden use fails when i
         .assert[1].config.forbidden,
       undefined,
     );
-    const codex = run({ install: ["near"] }, { harness: "codex" }).config.providers[0].config;
-
-    for (const root of [".claude", ".agents"]) {
-      assert.deepEqual(fs.readdirSync(path.join(codex.working_dir, root, "skills")).sort(), [
-        "demo",
-        "near",
-        "x",
-      ]);
-    }
-
-    assert.throws(
-      () => run({ install: ["near"], skill_use: "forbidden" }, { harness: "grok" }),
-      /grok cannot evidence/,
-    );
 
     for (const bad of [["hidden"], ["demo"], ["alias"], ["mdlink"], ["missing"], ["../near"], []]) {
       assert.throws(() => run({ install: bad }), /install/, JSON.stringify(bad));
     }
 
-    const workdir = listed.config.providers[0].config.working_dir;
-
     const check = (metadata: object) =>
       assertSkillUsed("", {
-        vars: { workdir },
+        vars: { workdir: listed.workdir },
         config: { skill: "demo", required: false, forbidden: true },
         metadata,
       });
 
-    assert.deepEqual(check({ skillCalls: [{ name: "near" }] }), {
+    assert.deepEqual(check(toolCall("skill", { id: "near" })), {
       pass: true,
       score: 0,
       reason: "skill demo not loaded",
     });
-    assert.deepEqual(check({ skillCalls: [{ name: "demo" }] }), {
+    assert.deepEqual(check(toolCall("skill", { id: "demo" })), {
       pass: false,
       score: 1,
       reason: "skill used: skill call demo (forbidden for this scenario)",
@@ -1615,34 +1381,11 @@ test("install: a hidden skill under test has no routing to test", () => {
   const dir = tmp("hidden-forbidden");
 
   try {
-    const skillDir = path.join(dir, "skills", "demo");
-    fs.cpSync(path.join(here, "fixtures", "clean", "skills", "demo"), skillDir, {
-      recursive: true,
-    });
-    const md = path.join(skillDir, "SKILL.md");
-    fs.writeFileSync(
-      md,
-      fs.readFileSync(md, "utf8").replace("---\n", "---\ndisable-model-invocation: true\n"),
-    );
-    const criteriaPath = path.join(skillDir, "evals", "basic", "criteria.json");
-    const criteria = JSON.parse(fs.readFileSync(criteriaPath, "utf8"));
+    const { scenarioDir, amend } = demoRoot(dir, true);
 
     for (const extra of [{ skill_use: "forbidden" }, { install: "all" }]) {
-      fs.writeFileSync(criteriaPath, JSON.stringify({ ...criteria, ...extra }));
-      assert.throws(
-        () =>
-          generateRun(
-            path.join(skillDir, "evals", "basic"),
-            { harness: "claude", judgeModel: "claude-opus-5" },
-            {
-              scratchDir: path.join(dir, "scratch"),
-              transformPath: path.join(here, "..", "src", "transform.ts"),
-              grokProviderPath: path.join(here, "..", "src", "grok-provider.ts"),
-              skillEvidencePath: path.join(here, "..", "src", "skill-evidence.ts"),
-            },
-          ),
-        /no routing to test/,
-      );
+      amend(extra);
+      assert.throws(() => generate(dir, {}, scenarioDir), /no routing to test/);
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -1663,48 +1406,6 @@ test("linkedSiblings: a link to an alias of the skill itself is not a sibling", 
   }
 });
 
-test("skill evidence: a Codex command that printed SKILL.md counts even when it exits nonzero", async () => {
-  const { default: assertSkillUsed } = await import("../src/skill-evidence.ts");
-  const dir = tmp("codex-evidence");
-
-  try {
-    const workdir = path.join(dir, "workdir");
-
-    const md =
-      "---\nname: demo\ndescription: Prepare an independent review contract.\n---\nbody text";
-
-    fs.mkdirSync(path.join(workdir, ".agents", "skills", "demo"), { recursive: true });
-    fs.writeFileSync(path.join(workdir, ".agents", "skills", "demo", "SKILL.md"), md);
-
-    const check = (output: string, raw?: unknown) =>
-      assertSkillUsed("", {
-        vars: { workdir },
-        config: { skill: "demo", required: true },
-        providerResponse: {
-          raw:
-            raw ??
-            JSON.stringify({
-              items: [
-                {
-                  type: "command_execution",
-                  command: "cat .agents/skills/demo/SKILL.md; rg --files -g none",
-                  status: "failed",
-                  exit_code: 1,
-                  aggregated_output: output,
-                },
-              ],
-            }),
-        },
-      });
-
-    assert.equal(check(`${md}\n`).pass, true);
-    assert.equal(check("cat: .agents/skills/demo/SKILL.md: No such file").pass, false);
-    assert.equal(check(md, "not json").pass, false, "unparseable raw is no evidence");
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 const judgeRow = (graderError: boolean) => ({
   score: 0.5,
   success: false,
@@ -1719,9 +1420,7 @@ const judgeRow = (graderError: boolean) => ({
           {
             score: 0,
             pass: false,
-            reason: graderError
-              ? "Error calling Claude Agent SDK: Native CLI binary for linux-arm64 not found."
-              : "The plan merges before review.",
+            reason: graderError ? "opencode: bad key" : "The plan merges before review.",
             ...(graderError ? { metadata: { graderError: true } } : {}),
           },
         ],
@@ -1733,51 +1432,38 @@ const judgeRow = (graderError: boolean) => ({
 
 test("classifyResult: a failed judge call errors the trial instead of scoring it", () => {
   assert.deepEqual(classifyResult({ results: { results: [judgeRow(true)] } }), {
-    error:
-      "judge call failed: Error calling Claude Agent SDK: Native CLI binary for linux-arm64 not found.",
+    error: "judge call failed: opencode: bad key",
   });
   assert.deepEqual(classifyResult({ results: { results: [judgeRow(false)] } }), {
     trials: [{ score: 0, pass: false, skillUsed: true }],
   });
 });
 
-for (const harness of ["claude", "codex", "grok"] as const) {
-  for (const target of ["eval-file", "eval-directory", "skill-file"] as const) {
-    test(`materialize: ${harness} refuses a symlink to ${target}`, () => {
-      const dir = tmp("skill-symlink");
+for (const target of ["eval-file", "eval-directory", "skill-file"] as const) {
+  test(`materialize: refuses a symlink to ${target}`, () => {
+    const dir = tmp("skill-symlink");
 
-      try {
-        const skillDir = path.join(dir, "skills", "demo");
-        fs.cpSync(path.join(here, "fixtures", "clean", "skills", "demo"), skillDir, {
-          recursive: true,
-        });
-        const skillFile = path.join(skillDir, "SKILL.md");
-        const original = fs.readFileSync(skillFile, "utf8");
-        let link: string;
+    try {
+      const { skillDir, scenarioDir } = demoRoot(dir, true);
+      const skillFile = path.join(skillDir, "SKILL.md");
+      let link = skillFile;
 
-        if (target === "skill-file") {
-          const source = path.join(dir, "source.md");
-          fs.writeFileSync(
-            source,
-            original.replace("---\n", "---\ndisable-model-invocation: true\n"),
-          );
-          fs.unlinkSync(skillFile);
-          fs.symlinkSync(source, skillFile);
-          link = skillFile;
-        } else {
-          link = path.join(skillDir, "reference");
-          fs.symlinkSync(target === "eval-file" ? "evals/basic/criteria.json" : "evals", link);
-        }
-
-        const before = fs.readFileSync(skillFile, "utf8");
-        const scenario = loadScenario(path.join(skillDir, "evals", "basic"));
-        assert.throws(() => materialize(scenario, path.join(dir, "trial"), harness), {
-          message: `skill contains a symbolic link: ${path.join(fs.realpathSync(skillDir), path.basename(link))}`,
-        });
-        assert.equal(fs.readFileSync(skillFile, "utf8"), before);
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
+      if (target === "skill-file") {
+        fs.renameSync(skillFile, path.join(dir, "source.md"));
+        fs.symlinkSync(path.join(dir, "source.md"), skillFile);
+      } else {
+        link = path.join(skillDir, "reference");
+        fs.symlinkSync(target === "eval-file" ? "evals/basic/criteria.json" : "evals", link);
       }
-    });
-  }
+
+      const before = fs.readFileSync(skillFile, "utf8");
+      const loaded = loadScenario(scenarioDir);
+      assert.throws(() => materialize(loaded, path.join(dir, "trial"), "named"), {
+        message: `skill contains a symbolic link: ${path.join(fs.realpathSync(skillDir), path.basename(link))}`,
+      });
+      assert.equal(fs.readFileSync(skillFile, "utf8"), before);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 }
