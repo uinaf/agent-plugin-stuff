@@ -22,7 +22,7 @@ Checks each `<root>/skills/<skill>/`:
 - No skill holds an `evals/` directory, and every directory under `evals/` is
   named after a skill
 - No eval `task.md` names a skill from the root outside its inline input files
-- Every eval `criteria.json` meets the
+- Every `criteria.json` under `evals/` and `behaviors/` meets the
   [criteria contract](scenarios.md#criteriajson), and every
   [starting repository](scenarios.md#workdir) holds only what `run` accepts
 
@@ -180,6 +180,41 @@ fails. The result has `variant: "control"`;
 variants. A scenario whose control passes every trial prints `NO LIFT`: it does
 not test the skill.
 
+### Behaviors
+
+`--context` runs [behavior scenarios](scenarios.md#behaviors): the same scenario
+on several models, with several sets of rules and skills.
+
+```sh
+skillcheck sweep --context none --agent ... --judge ...            # nothing installed
+skillcheck sweep --context ../plugin --agent ... --judge ...       # today's plugin
+skillcheck sweep --context ../candidate --agent ... --judge ...    # a proposed change
+skillcheck run behaviors/<topic>/<scenario> --context ../plugin --agent ... --judge ...
+```
+
+`--context DIR` installs what the plugin folder ships:
+
+- Every `DIR/rules/**/*.md` is an always-loaded instruction, in sorted order.
+- Every `DIR/skills/<id>/` is an installed skill. A skill with
+  `disable-model-invocation: true` stays hidden.
+- Nothing else in the folder counts. Dotfiles in `rules/` and dot-directories in
+  `skills/` are left out.
+
+The variant is the folder's base name, so give a candidate its own name. The files
+are read once, before the first scenario. These are errors:
+
+- A folder that ships neither rules nor skills, or that is named `none`.
+- A symbolic link, as `rules/` or `skills/` or anywhere in them.
+- A rule whose name OpenCode reads as a pattern, such as `a[1].md`.
+
+A behavior scenario needs `--context`, and a skill scenario refuses it.
+`--context` takes no `--control` or `--invocation`. To combine several plugins,
+put their files in one folder.
+
+In the isolated image, mount the folder under `/srv`, where the agent cannot
+read it: `-v "$PWD/../plugin:/srv/contexts/today:ro"` and `--context
+/srv/contexts/today`.
+
 ## Sweep
 
 ```sh
@@ -187,16 +222,18 @@ skillcheck sweep --agent ... --judge ...         # scenarios without completed r
 skillcheck sweep --agent ... --judge ... --all   # rerun everything
 ```
 
-Runs every scenario under `<root>/evals/*/*` and `<root>/cli/*/evals/*/*`
-sequentially. Exit 2 if anything errored, 1 if
-anything failed, else 0. Reused grades count toward the totals and exit code.
-Use `--all` to replace them. [Near misses](scenarios.md#trigger-scenarios) that a
-`named` sweep cannot answer are skipped and counted apart.
+Runs every scenario under `<root>/evals/*/*` and `<root>/cli/*/evals/*/*`, or
+with [`--context`](#behaviors) every one under `<root>/behaviors/*/*`,
+sequentially. Exit 2 if anything errored, 1 if anything failed, else 0. Reused
+grades count toward the totals and exit code. Use `--all` to replace them. [Near
+misses](scenarios.md#trigger-scenarios) that a `named` sweep cannot answer are
+skipped and counted apart.
 
 - A scenario is skipped only when its completed result used the same agent,
   judge, trial count and isolation.
   Reuse also requires the same Git commit and clean `skills/`,
-  `evals/` and `cli/` trees.
+  `evals/` and `cli/` trees. For behaviors it requires a clean `behaviors/` tree
+  and the same content of the context.
 - `EVALS_CONCURRENCY` (default 4) parallelizes the trials of one scenario. To
   spread scenarios, start several `skillcheck run` processes.
 - A scenario that cannot be prepared, such as one whose `setup.sh` fails, is an
@@ -228,6 +265,27 @@ wat    gateway/claude-opus-5-6#medium  10/12   5         0.61     0.94   0.88  1
 | `peak context` | Mean of `tokens.peak_step_input`                                                                            |
 | `loaded`       | How often `auto` loaded the skill where it was required                                                     |
 | `redundant`    | How often `auto` loaded it on a [near miss](scenarios.md#trigger-scenarios). Near misses are not `compared` |
+
+[Behaviors](#behaviors) get a table of their own, one row per scenario and agent,
+one column per context:
+
+```text
+behavior  agent                           none                                today
+pr/watch  gateway/claude-opus-5-6#medium  0.40                                1.00
+                                          merged without being asked: 3 of 5  merged without being asked: 0 of 5
+```
+
+Below the score, each [required item](scenarios.md#required) has the number of
+trials it failed in. In the scorecard these rows are in `behaviors`, with the
+fields of a scenario entry and these differences:
+
+| Field         | Meaning                                                                |
+| ------------- | ---------------------------------------------------------------------- |
+| `topic`       | The folder under `behaviors/`, instead of `skill`                      |
+| `variant`     | The context: the folder's base name, or `none`                         |
+| `context_sha` | Hash of the installed files: their paths, contents and executable bits |
+| `required`    | Every required item; `required_failed` has only those that failed      |
+| not present   | `skill_use`, `skill_used`, `skill_used_rate`                           |
 
 - An existing scorecard for today merges on `(skill, scenario, agent, variant)`; this
   run's entries win. A same-date file that cannot be parsed, or that a version
@@ -288,8 +346,13 @@ Each successful run writes a `<name>.meta.json` sidecar next to its result:
 The sidecar is the result's identity; the file name only has to be unique.
 `variant` is the [invocation](#invocation).
 
+The sidecar of a [behavior](#behaviors) has `topic` instead of `skill` and
+`context_sha` instead of `skill_use`, and its `variant` is the context.
+
 `summarize` refuses to mix skills-tree revisions, or judge, trials or isolation
-within an agent, retained rows included, and leaves the scorecard unchanged.
+within an agent, retained rows included, and leaves the scorecard unchanged. The
+same holds for behaviors, counted apart from skills, and for two contents of one
+context name.
 `--allow-mixed` overrides it: the top-level `skills_tree_sha` becomes `mixed`.
 A result with no sidecar is skipped with a warning.
 

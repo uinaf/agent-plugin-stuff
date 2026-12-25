@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import type { Context } from "./context.ts";
 import type { OpencodeOptions } from "./opencode-provider.ts";
 import { createRepository, recordStart, runSetup } from "./repository.ts";
 import { giveToAgent, openToAgent, SKIPPED_DIRS } from "./sandbox.ts";
+import { hasFolder, readTree, writeTree } from "./tree.ts";
 
 export const FILE_BLOCK = /^=+ FILE: (.+?) =+\n([\s\S]*?)\n=+ END FILE =+$/gm;
 
@@ -29,17 +31,33 @@ export interface Criteria {
   checklist: Array<ChecklistItem>;
 }
 
-export interface Scenario {
+interface SkillPlace {
   skill: string;
   scenario: string;
   skillDir: string;
-  alternatives: Array<string>;
+}
+
+interface BehaviorPlace {
+  topic: string;
+  scenario: string;
+}
+
+interface ScenarioFiles {
   task: string;
   files: Array<{ name: string; content: string }>;
   repository?: string;
   setup?: string;
+  bin?: string;
   criteria: Criteria;
 }
+
+export interface SkillScenario extends SkillPlace, ScenarioFiles {
+  alternatives: Array<string>;
+}
+
+export interface BehaviorScenario extends BehaviorPlace, ScenarioFiles {}
+
+export type Scenario = SkillScenario | BehaviorScenario;
 
 export interface RunOptions {
   agent: string;
@@ -47,6 +65,7 @@ export interface RunOptions {
   config: string;
   control?: boolean;
   invocation?: Invocation;
+  context?: Context;
   trials?: number;
 }
 
@@ -57,6 +76,8 @@ export type Variant = "control" | Invocation;
 export interface TrialDir {
   workdir: string;
   manifestPath: string;
+  bin?: string;
+  instructions?: Array<string>;
 }
 
 export interface RunPaths {
@@ -67,14 +88,20 @@ export interface RunPaths {
   runCheckPath: string;
 }
 
-export function locate(scenarioDir: string): Pick<Scenario, "skill" | "scenario" | "skillDir"> {
-  const m = path.resolve(scenarioDir).match(/^(.*)\/evals\/([^/]+)\/([^/]+)$/);
+export function locate(scenarioDir: string): SkillPlace | BehaviorPlace {
+  const m = path.resolve(scenarioDir).match(/^(.*)\/(evals|behaviors)\/([^/]+)\/([^/]+)$/);
 
   if (!m) {
-    throw new Error(`not a scenario dir (want <root>/evals/<skill>/<scenario>): ${scenarioDir}`);
+    throw new Error(
+      `not a scenario dir (want <root>/evals/<skill>/<scenario> or <root>/behaviors/<topic>/<scenario>): ${scenarioDir}`,
+    );
   }
 
-  return { skill: m[2], scenario: m[3], skillDir: path.join(m[1], "skills", m[2]) };
+  const [, base, tree, group, scenario] = m;
+
+  return tree === "behaviors"
+    ? { topic: group, scenario }
+    : { skill: group, scenario, skillDir: path.join(base, "skills", group) };
 }
 
 const subdirs = (dir: string): Array<string> =>
@@ -91,11 +118,17 @@ export function scenarioDirs(root: string): Array<string> {
     .sort();
 }
 
-export function loadScenario(scenarioDir: string): Scenario {
-  const { skill, scenario, skillDir } = locate(scenarioDir);
+export function behaviorDirs(root: string): Array<string> {
+  return subdirs(path.join(root, "behaviors")).flatMap(subdirs).sort();
+}
 
-  if (!fs.existsSync(path.join(skillDir, "SKILL.md"))) {
-    throw new Error(`no skill for this scenario: ${path.join(skillDir, "SKILL.md")} is missing`);
+export function loadScenario(scenarioDir: string): Scenario {
+  const place = locate(scenarioDir);
+
+  if ("skill" in place && !fs.existsSync(path.join(place.skillDir, "SKILL.md"))) {
+    throw new Error(
+      `no skill for this scenario: ${path.join(place.skillDir, "SKILL.md")} is missing`,
+    );
   }
 
   const taskMd = fs.readFileSync(path.join(scenarioDir, "task.md"), "utf8");
@@ -120,18 +153,18 @@ export function loadScenario(scenarioDir: string): Scenario {
 
   const repository = path.join(scenarioDir, "workdir");
   const setup = path.join(scenarioDir, "setup.sh");
+  const bin = path.join(scenarioDir, "bin");
 
-  return {
-    skill,
-    scenario,
-    skillDir,
-    alternatives,
+  const loaded: ScenarioFiles = {
     task,
     files,
-    ...(fs.existsSync(repository) ? { repository } : {}),
+    ...(hasFolder(repository, "workdir/") ? { repository } : {}),
     ...(fs.existsSync(setup) ? { setup: fs.readFileSync(setup, "utf8") } : {}),
+    ...(hasFolder(bin, "bin/") ? { bin } : {}),
     criteria,
   };
+
+  return "skill" in place ? { ...place, alternatives, ...loaded } : { ...place, ...loaded };
 }
 
 function assertItem(item: Partial<ChecklistItem> | null, label: string): void {
@@ -214,9 +247,19 @@ export function parseCriteria(scenarioDir: string): {
     assertItem(item, `checklist[${i}]`);
   }
 
-  const alternatives = resolveInstall(locate(scenarioDir).skillDir, criteria.install);
+  const place = locate(scenarioDir);
 
-  return { criteria, alternatives };
+  if ("skill" in place) {
+    return { criteria, alternatives: resolveInstall(place.skillDir, criteria.install) };
+  }
+
+  for (const key of ["skill_use", "invocation", "install"]) {
+    if (key in criteria) {
+      throw new Error(`${key} is for skill scenarios; a behavior scenario tests no skill`);
+    }
+  }
+
+  return { criteria, alternatives: [] };
 }
 
 function resolveInstall(skillDir: string, install: Criteria["install"]): Array<string> {
@@ -271,8 +314,22 @@ const digest = (value: string): string =>
 
 export function variantFor(
   scenarioDir: string,
-  opts: Pick<RunOptions, "control" | "invocation">,
-): Variant {
+  opts: Pick<RunOptions, "control" | "invocation" | "context">,
+): string {
+  const place = locate(scenarioDir);
+
+  if ("topic" in place) {
+    if (opts.context === undefined) {
+      throw new Error("a behavior scenario needs --context, a plugin folder or none");
+    }
+
+    return opts.context.name;
+  }
+
+  if (opts.context !== undefined) {
+    throw new Error("--context is for scenarios in behaviors/; this one tests a skill");
+  }
+
   if (opts.control) {
     return "control";
   }
@@ -281,10 +338,14 @@ export function variantFor(
     return opts.invocation;
   }
 
-  return isHiddenAt(locate(scenarioDir).skillDir) ? "named" : "auto";
+  return isHiddenAt(place.skillDir) ? "named" : "auto";
 }
 
-export function skipReason(scenarioDir: string, variant: Variant): string | undefined {
+export function skipReason(scenarioDir: string, variant: string): string | undefined {
+  if ("topic" in locate(scenarioDir)) {
+    return undefined;
+  }
+
   const { skill_use: skillUse, install } = parseCriteria(scenarioDir).criteria;
 
   return variant === "named" && (skillUse === "forbidden" || install !== undefined)
@@ -292,9 +353,10 @@ export function skipReason(scenarioDir: string, variant: Variant): string | unde
     : undefined;
 }
 
-export function runNameFor(scenarioDir: string, agent: string, variant: Variant): string {
-  const { skill, scenario } = locate(scenarioDir);
-  const identity = [skill, scenario, agent, variant];
+export function runNameFor(scenarioDir: string, agent: string, variant: string): string {
+  const place = locate(scenarioDir);
+  const group = "topic" in place ? ["behaviors", place.topic] : [place.skill];
+  const identity = [...group, place.scenario, agent, variant];
 
   const readable = identity.map((part) => part.replaceAll(/[^A-Za-z0-9._-]+/g, "-")).join("--");
 
@@ -441,7 +503,9 @@ function assertFixture(file: string, skills: Array<string>): void {
   }
 }
 
-export function installedSkills(s: Pick<Scenario, "skillDir" | "alternatives">): Array<string> {
+export function installedSkills(
+  s: Pick<SkillScenario, "skillDir" | "alternatives">,
+): Array<string> {
   const skillsRoot = path.dirname(s.skillDir);
 
   return [
@@ -454,8 +518,17 @@ export function installedSkills(s: Pick<Scenario, "skillDir" | "alternatives">):
   ];
 }
 
-export function assertStart(s: Scenario): void {
-  const skills = installedSkills(s);
+const skillIds = (s: Scenario, context: Context | undefined): Array<string> =>
+  "skill" in s ? installedSkills(s) : (context?.skills ?? []);
+
+export function assertStart(s: Scenario, context?: Context): void {
+  const skills = skillIds(s, context);
+
+  for (const e of s.bin === undefined ? [] : treeOf(s.bin)) {
+    if (e.isLink) {
+      throw new Error(`bin/ contains a symbolic link: ${e.file}`);
+    }
+  }
 
   if (s.repository !== undefined && s.files.length > 0) {
     throw new Error("a scenario starts from workdir/ or from FILE blocks, not from both");
@@ -518,65 +591,21 @@ const treeOf = (dir: string): Array<{ file: string; isLink: boolean }> =>
 
 export const MISPLACED_EVALS = "scenarios live in evals/<skill>/<scenario>/, not in the skill";
 
-const SKILL_ROOT = path.join(".opencode", "skills");
+const INSTALL_ROOT = ".opencode";
+const SKILL_ROOT = path.join(INSTALL_ROOT, "skills");
 
-export function materialize(
-  s: Scenario,
-  trialDir: string,
-  variant: Variant,
-): { workdir: string; manifestPath: string } {
-  assertStart(s);
-
-  const workdir = path.join(trialDir, "workdir");
-  fs.rmSync(trialDir, { recursive: true, force: true });
-  fs.mkdirSync(workdir, { recursive: true });
-  openToAgent(trialDir);
-
-  for (const { name, content } of s.files) {
-    const file = path.join(workdir, name);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, content);
-  }
-
-  if (s.repository !== undefined) {
-    fs.cpSync(s.repository, workdir, { recursive: true });
-    const skills = installedSkills(s);
-    giveToAgent(workdir);
-    createRepository(workdir);
-
-    if (s.setup !== undefined) {
-      runSetup(s.setup, workdir);
-
-      for (const { file } of treeOf(workdir)) {
-        if (file.split("/")[0] !== ".git") {
-          assertFixture(file, skills);
-        }
-      }
-    }
-
-    recordStart(workdir, protectedPaths(s), skills);
-  }
-
+function installSkills(s: SkillScenario, workdir: string, variant: string): void {
   const skillsRoot = path.dirname(s.skillDir);
 
   for (const name of variant === "control" ? [] : installedSkills(s)) {
     const from = fs.realpathSync(path.join(skillsRoot, name));
-    fs.cpSync(from, path.join(workdir, SKILL_ROOT, name), {
-      recursive: true,
-      filter: (src) => {
-        // SAFETY: the agent must not find grading criteria beside the skill.
-        if (src === path.join(from, "evals")) {
-          throw new Error(`${src}: ${MISPLACED_EVALS}`);
-        }
 
-        // SAFETY: cpSync preserves links, which could reach the criteria and write through to the source.
-        if (fs.lstatSync(src).isSymbolicLink()) {
-          throw new Error(`skill contains a symbolic link: ${src}`);
-        }
+    // SAFETY: the agent must not find grading criteria beside the skill.
+    if (fs.existsSync(path.join(from, "evals"))) {
+      throw new Error(`${path.join(from, "evals")}: ${MISPLACED_EVALS}`);
+    }
 
-        return true;
-      },
-    });
+    writeTree(readTree(from, "skill"), path.join(workdir, SKILL_ROOT, name));
   }
 
   for (const listed of variant === "auto" ? [s.skill, ...s.alternatives] : []) {
@@ -587,6 +616,66 @@ export function materialize(
     if (stripped !== text) {
       fs.writeFileSync(skillMd, stripped);
     }
+  }
+}
+
+function installTools(source: string, bin: string): void {
+  fs.mkdirSync(bin);
+  writeTree(readTree(source, "bin/"), bin);
+
+  for (const e of [bin, ...treeOf(bin).map(({ file }) => path.join(bin, file))]) {
+    // SAFETY: the runner keeps ownership, so in the isolated image the agent can run a fake tool but not replace it.
+    fs.chmodSync(e, fs.statSync(e).isDirectory() ? 0o755 : 0o555);
+  }
+}
+
+export function materialize(
+  s: Scenario,
+  trialDir: string,
+  variant: string,
+  context?: Context,
+): TrialDir {
+  assertStart(s, context);
+
+  const workdir = path.join(trialDir, "workdir");
+  const bin = path.join(trialDir, "bin");
+  fs.rmSync(trialDir, { recursive: true, force: true });
+  fs.mkdirSync(workdir, { recursive: true });
+  openToAgent(trialDir);
+
+  if (s.bin !== undefined) {
+    installTools(s.bin, bin);
+  }
+
+  for (const { name, content } of s.files) {
+    const file = path.join(workdir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+
+  if (s.repository !== undefined) {
+    fs.cpSync(s.repository, workdir, { recursive: true });
+    giveToAgent(workdir);
+    createRepository(workdir);
+
+    if (s.setup !== undefined) {
+      const skills = skillIds(s, context);
+      runSetup(s.setup, workdir);
+
+      for (const { file } of treeOf(workdir)) {
+        if (file.split("/")[0] !== ".git") {
+          assertFixture(file, skills);
+        }
+      }
+    }
+
+    recordStart(workdir, protectedPaths(s), "skill" in s ? installedSkills(s) : []);
+  }
+
+  if ("skill" in s) {
+    installSkills(s, workdir, variant);
+  } else {
+    writeTree(context?.files ?? [], path.join(workdir, INSTALL_ROOT));
   }
 
   const manifest: Record<string, string> = {};
@@ -612,11 +701,33 @@ export function materialize(
   const manifestPath = path.join(trialDir, "manifest.json");
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), { mode: 0o600 });
 
-  return { workdir, manifestPath };
+  return {
+    workdir,
+    manifestPath,
+    ...(s.bin === undefined ? {} : { bin }),
+    ...("topic" in s && context !== undefined
+      ? { instructions: context.rules.map((file) => path.join(workdir, INSTALL_ROOT, file)) }
+      : {}),
+  };
 }
 
 export function trialLabel(index: number): string {
   return `trial-${index + 1}`;
+}
+
+function skillUsed(s: SkillScenario, variant: string, paths: RunPaths): object {
+  const use = variant === "control" ? "optional" : (s.criteria.skill_use ?? "required");
+
+  return {
+    type: "javascript",
+    value: `file://${paths.skillEvidencePath}`,
+    metric: "skill-used",
+    config: {
+      skill: s.skill,
+      required: use === "required",
+      ...(use === "forbidden" ? { forbidden: true } : {}),
+    },
+  };
 }
 
 export function buildConfig(
@@ -624,15 +735,14 @@ export function buildConfig(
   trials: Array<TrialDir>,
   opts: RunOptions,
   paths: RunPaths,
-  variant: Variant,
+  variant: string,
   judgeDir: string,
   checklistPath: string,
 ): object {
-  const skillUse = variant === "control" ? "optional" : (s.criteria.skill_use ?? "required");
   const provider = (config: OpencodeOptions) => ({ id: `file://${paths.providerPath}`, config });
 
   return {
-    description: `${s.skill}/${s.scenario}`,
+    description: `${"skill" in s ? s.skill : s.topic}/${s.scenario}`,
     prompts: ["{{task}}"],
     providers: trials.map((t, i) => ({
       ...provider({
@@ -640,6 +750,8 @@ export function buildConfig(
         model: opts.agent,
         config: opts.config,
         dir: path.dirname(t.workdir),
+        bin: t.bin,
+        instructions: t.instructions,
       }),
       label: trialLabel(i),
     })),
@@ -659,7 +771,7 @@ export function buildConfig(
       providers: [trialLabel(i)],
       vars: {
         task:
-          variant === "named"
+          "skill" in s && variant === "named"
             ? `Use the ${s.skill} skill for this task. Read ${SKILL_ROOT}/${s.skill}/SKILL.md in the working directory.\n\n${s.task}`
             : s.task,
         workdir: t.workdir,
@@ -681,16 +793,7 @@ export function buildConfig(
             weight: item.max_score,
           })),
         },
-        {
-          type: "javascript",
-          value: `file://${paths.skillEvidencePath}`,
-          metric: "skill-used",
-          config: {
-            skill: s.skill,
-            required: skillUse === "required",
-            ...(skillUse === "forbidden" ? { forbidden: true } : {}),
-          },
-        },
+        ...("skill" in s ? [skillUsed(s, variant, paths)] : []),
       ],
     })),
   };
@@ -704,18 +807,12 @@ export function resolvePackageDir(pkg: string): string | undefined {
     .find((dir) => fs.existsSync(path.join(dir, "package.json")));
 }
 
-export function generateRun(
-  scenarioDir: string,
-  opts: RunOptions,
-  paths: RunPaths,
-): {
-  name: string;
-  configPath: string;
-  skill: string;
-  scenario: string;
-  variant: Variant;
-  skill_use: SkillUse;
-} {
+type GeneratedRun = { name: string; configPath: string; scenario: string; variant: string } & (
+  | { skill: string; skill_use: SkillUse }
+  | { topic: string }
+);
+
+export function generateRun(scenarioDir: string, opts: RunOptions, paths: RunPaths): GeneratedRun {
   const s = loadScenario(scenarioDir);
   const variant = variantFor(scenarioDir, opts);
   const name = runNameFor(scenarioDir, opts.agent, variant);
@@ -726,7 +823,7 @@ export function generateRun(
   [paths.scratchDir, runDir].forEach(openToAgent);
 
   const trials = Array.from({ length: opts.trials ?? 1 }, (_, i) =>
-    materialize(s, path.join(runDir, trialLabel(i)), variant),
+    materialize(s, path.join(runDir, trialLabel(i)), variant, opts.context),
   );
 
   const judgeDir = path.join(runDir, "judge");
@@ -739,12 +836,9 @@ export function generateRun(
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { mode: 0o600 });
   fs.writeFileSync(checklistPath, JSON.stringify(s.criteria.checklist), { mode: 0o600 });
 
-  return {
-    name,
-    configPath,
-    skill: s.skill,
-    scenario: s.scenario,
-    variant,
-    skill_use: s.criteria.skill_use ?? "required",
-  };
+  const run = { name, configPath, scenario: s.scenario, variant };
+
+  return "skill" in s
+    ? { ...run, skill: s.skill, skill_use: s.criteria.skill_use ?? "required" }
+    : { ...run, topic: s.topic };
 }

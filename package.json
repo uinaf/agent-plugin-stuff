@@ -1,7 +1,7 @@
 {
   "name": "@uinaf/agent-plugin-stuff",
   "version": "5.0.0",
-  "description": "Linters for agent plugins, skills, and rules, and an OpenCode eval harness for skills",
+  "description": "Linters for agent plugins, skills, and rules, and an OpenCode eval harness for skills, rules, and model behavior",
   "homepage": "https://github.com/uinaf/agent-plugin-stuff#readme",
   "bugs": {
     "url": "https://github.com/uinaf/agent-plugin-stuff/issues"

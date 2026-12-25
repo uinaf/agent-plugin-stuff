@@ -52,6 +52,10 @@ function withoutSkills(command: string, skills: Array<string>): string {
         .join("; ")
     : command;
 
+  if (skills.length === 0) {
+    return visible.trim();
+  }
+
   const names = skills.map((name) => name.replaceAll(/[^\w-]/g, String.raw`\$&`)).join("|");
 
   return visible.replaceAll(new RegExp(`(?<![\\w-])(?:${names})(?![\\w-])`, "g"), "[name]").trim();

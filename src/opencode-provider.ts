@@ -13,12 +13,15 @@ import {
   tempDir,
 } from "./sandbox.ts";
 import { loadedSkills } from "./skill-evidence.ts";
+import { saveTurn } from "./turn.ts";
 
 export interface OpencodeOptions {
   role: "agent" | "judge";
   model: string;
   config: string;
   dir: string;
+  bin?: string;
+  instructions?: Array<string>;
   timeout_ms?: number;
   idle_ms?: number;
 }
@@ -162,6 +165,7 @@ function writeHome(
   home: string,
   providers: ProviderConfig["providers"],
   role: OpencodeOptions["role"],
+  instructions?: Array<string>,
 ): void {
   const dir = path.join(home, ".config", "opencode");
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -171,9 +175,20 @@ function writeHome(
       $schema: "https://opencode.ai/config.json",
       providers,
       permissions: PERMISSIONS[role],
+      instructions,
       websearch: { provider: "random" },
     }),
     { mode: 0o600 },
+  );
+}
+
+// SAFETY: a scenario may offer the agent a fake opencode, and spawn looks a bare name up on the agent's PATH.
+function opencodeCommand(): string {
+  return (
+    (process.env.PATH ?? "")
+      .split(path.delimiter)
+      .map((dir) => path.join(dir, "opencode"))
+      .find((file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true) ?? "opencode"
   );
 }
 
@@ -381,7 +396,8 @@ export default class OpencodeProvider {
     _context?: unknown,
     callOptions?: { abortSignal?: AbortSignal },
   ): Promise<Response> {
-    const { role, model, config, dir, timeout_ms: timeout = TIMEOUT_MS[role] } = this.config;
+    const { role, model, config, dir, bin, instructions } = this.config;
+    const timeout = this.config.timeout_ms ?? TIMEOUT_MS[role];
     const isAgent = role === "agent";
     let provider: ProviderConfig;
 
@@ -398,7 +414,7 @@ export default class OpencodeProvider {
     const workdir = path.join(base, "workdir");
 
     try {
-      writeHome(home, provider.providers, role);
+      writeHome(home, provider.providers, role, instructions);
       fs.mkdirSync(workdir, { recursive: true });
 
       if (isAgent) {
@@ -406,9 +422,15 @@ export default class OpencodeProvider {
         giveToAgent(tmp);
       }
 
+      const env = privateEnv(home, tmp);
+
+      if (bin !== undefined) {
+        env.PATH = `${bin}${path.delimiter}${env.PATH}`;
+      }
+
       const run = () =>
         this.run({
-          env: { ...provider.env, ...privateEnv(home, tmp) },
+          env: { ...provider.env, ...env },
           prompt: isAgent ? prompt : chatText(prompt),
           roots: isAgent ? [base, tmp] : [],
           secrets: provider.secrets,
@@ -425,6 +447,7 @@ export default class OpencodeProvider {
 
       if (response.metadata !== undefined) {
         response.metadata.skills = loadedSkills(workdir, response.metadata.toolCalls);
+        saveTurn(base, response.output ?? "", response.metadata.toolCalls);
       }
 
       return response;
@@ -456,7 +479,9 @@ export default class OpencodeProvider {
     const ids = this.config.role === "agent" ? agentIds() : {};
 
     return new Promise((resolve) => {
-      const child = spawn("opencode", runArgs(this.config.model), {
+      const command = this.config.bin === undefined ? "opencode" : opencodeCommand();
+
+      const child = spawn(command, runArgs(this.config.model), {
         cwd: workdir,
         detached: true,
         env,

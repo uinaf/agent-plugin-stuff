@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   assertStart,
+  behaviorDirs,
   FILE_BLOCK,
   loadScenario,
   locate,
@@ -115,7 +116,7 @@ function lintSkill(dir: string, root: string, errors: Array<string>): void {
   }
 }
 
-export function lintSkills(root: string): LintReport {
+export function lintSkills(root: string): LintReport & { behaviors: number } {
   const roots = ["skills", ...fs.globSync("cli/*/skills", { cwd: root })].map((r) =>
     path.join(root, r),
   );
@@ -144,9 +145,9 @@ export function lintSkills(root: string): LintReport {
     }
   }
 
-  lintEvals(skills, root, errors);
+  lintScenarios(skills, root, errors);
 
-  return { errors, count: skills.length };
+  return { errors, count: skills.length, behaviors: behaviorDirs(root).length };
 }
 
 function passes(label: string, errors: Array<string>, check: () => unknown): boolean {
@@ -161,18 +162,19 @@ function passes(label: string, errors: Array<string>, check: () => unknown): boo
   }
 }
 
-function lintEvals(skills: Array<string>, root: string, errors: Array<string>): void {
+function lintScenarios(skills: Array<string>, root: string, errors: Array<string>): void {
   const names = skills.map((dir) => path.basename(dir));
 
-  for (const dir of scenarioDirs(root)) {
-    const { skill, skillDir } = locate(dir);
+  for (const dir of [...scenarioDirs(root), ...behaviorDirs(root)]) {
+    const place = locate(dir);
 
-    if (!skills.includes(skillDir)) {
-      errors.push(`${path.relative(root, dir)}: no skill ${skill} beside this evals directory`);
+    if ("skill" in place && !skills.includes(place.skillDir)) {
+      errors.push(
+        `${path.relative(root, dir)}: no skill ${place.skill} beside this evals directory`,
+      );
       continue;
     }
 
-    const skillMd = path.join(skillDir, "SKILL.md");
     const criteria = path.join(dir, "criteria.json");
     const file = path.join(dir, "task.md");
 
@@ -184,8 +186,12 @@ function lintEvals(skills: Array<string>, root: string, errors: Array<string>): 
       continue;
     }
 
-    if (valid && fs.existsSync(skillMd)) {
+    if (valid && ("topic" in place || fs.existsSync(path.join(place.skillDir, "SKILL.md")))) {
       passes(path.relative(root, dir), errors, () => assertStart(loadScenario(dir)));
+    }
+
+    if ("topic" in place) {
+      continue;
     }
 
     const text = fs.readFileSync(file, "utf8").replace(FILE_BLOCK, "");

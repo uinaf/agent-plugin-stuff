@@ -4,8 +4,8 @@
 
 Linters and eval harness for agent plugins, skills, and rules: keyless
 structural linters (`plugincheck`, `rulecheck`, `skillcheck lint`) any repo can
-run in CI, and an eval loop (`skillcheck`) that runs a skill in OpenCode on the
-model you name and grades what it makes the agent do.
+run in CI, and an eval loop (`skillcheck`) that runs a skill, or a set of rules,
+in OpenCode on the model you name and grades what it makes the agent do.
 
 ## Install
 
@@ -28,6 +28,10 @@ skillcheck summarize                         # per-scenario and per-skill scorec
 # one scenario, graded end to end; sweep runs them all
 skillcheck run evals/wat/basic --config provider.json \
   --agent gateway/claude-opus-5-6#medium --judge gateway/claude-opus-5-6#medium
+
+# what a model does in a situation, with the rules and skills of a plugin folder
+skillcheck run behaviors/pr/watch --context ../plugin --config provider.json \
+  --agent gateway/claude-opus-5-6#medium --judge gateway/claude-opus-5-6#medium
 ```
 
 `run` and `sweep` need a [provider config](docs/usage.md#provider-config) and
@@ -48,6 +52,8 @@ the current directory.
 <root>/evals/<skill>/<scenario>/criteria.json        the weighted checklist
 <root>/evals/<skill>/<scenario>/workdir/             optional starting repository
 <root>/evals/<skill>/<scenario>/setup.sh             optional history for it
+<root>/evals/<skill>/<scenario>/bin/                 optional fake tools
+<root>/behaviors/<topic>/<scenario>/                 the same files, no skill under test
 <root>/.agent-plugin-stuff/                          results, scorecards
 ```
 

@@ -12,6 +12,7 @@ import {
   tempDir,
 } from "./sandbox.ts";
 import type { ChecklistItem } from "./scenario.ts";
+import { copyTurn } from "./turn.ts";
 
 interface CheckContext {
   vars: { workdir: string };
@@ -78,11 +79,16 @@ async function runItem(item: ChecklistItem, command: string, workdir: string): P
     const copy = path.join(dir, "workdir");
     copyFinished(workdir, copy);
     const base = restoreStart(workdir, copy, item.protected ?? []);
+    const turn = copyTurn(path.dirname(workdir), dir);
     fs.mkdirSync(path.join(dir, "home"));
     fs.mkdirSync(path.join(dir, "tmp"));
     giveToAgent(dir);
 
-    const outcome = await runCommand(command, dir, base === undefined ? {} : { BASE: base });
+    const outcome = await runCommand(command, dir, {
+      ...turn,
+      ...(base === undefined ? {} : { BASE: base }),
+    });
+
     const pass = outcome === "exit 0";
 
     return { pass, score: pass ? 1 : 0, reason: `${item.name}: ${outcome}` };

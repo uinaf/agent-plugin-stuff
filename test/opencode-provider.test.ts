@@ -204,6 +204,47 @@ test("a run reports its answer, tool calls, cost and context use", async () => {
   });
 });
 
+test("a scenario's bin/ comes first for the agent, and the run itself stays real", async () => {
+  const bin = path.join(dir, "trial", "bin");
+  fs.mkdirSync(bin, { recursive: true });
+
+  for (const name of ["gh", "opencode"]) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho "fake ${name} $*"\n`, { mode: 0o755 });
+  }
+
+  const instructions = [path.join(dir, "b.md"), path.join(dir, "a.md")];
+
+  const { output } = await call(
+    `const { execSync } = require("node:child_process");
+text(execSync("gh pr view; opencode run").toString() + JSON.stringify(config.instructions));finish();`,
+    { bin, instructions },
+  );
+
+  assert.equal(output, `fake gh pr view\nfake opencode run\n${JSON.stringify(instructions)}`);
+});
+
+test("the reply and the calls are kept for checks, out of the agent's reach", async () => {
+  await call(
+    `tool("shell", { command: "echo " + process.env.SKILLCHECK_TEST_KEY }, "x");
+tool("read", { path: "nope" }, undefined, "error");
+text("Done, ${String.raw`\n`}twice.");finish();`,
+  );
+
+  const kept = ["reply.txt", "calls.jsonl"].map((file) => path.join(dir, "trial", file));
+  const [reply, calls] = kept.map((file) => fs.readFileSync(file, "utf8"));
+  assert.equal(reply, "Done, \ntwice.");
+  assert.equal(
+    calls,
+    `{"tool":"shell","input":{"command":"echo [redacted]"},"status":"completed"}
+{"tool":"read","input":{"path":"nope"},"status":"error"}
+`,
+  );
+
+  for (const file of kept) {
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600, file);
+  }
+});
+
 test("an answer cut at the output limit continues in the next message", async () => {
   const result = await call(
     'text("first half, ", "m1"); finish("length"); text("second half", "m2"); finish();',
