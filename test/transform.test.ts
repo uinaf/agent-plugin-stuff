@@ -40,11 +40,13 @@ test("graded output skips tool caches the agent's commands create", () => {
 
     recordInstalled(workdir);
     fs.writeFileSync(path.join(workdir, "eslint.config.js"), "export default [];");
+    fs.writeFileSync(path.join(workdir, ".opencode"), "a file, nothing was installed");
     const manifest = path.join(dir, "manifest.json");
     fs.writeFileSync(manifest, "{}");
 
     const output = transform("done", { vars: { workdir, manifest } });
     assert.match(output, /OUTPUT FILE: eslint.config.js/);
+    assert.match(output, /OUTPUT FILE: \.opencode ===/);
     assert.doesNotMatch(output, /CACHE-BLOB|TRUNCATED/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

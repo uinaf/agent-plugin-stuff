@@ -16,8 +16,12 @@ const entriesIn = (workdir: string, dir: string): Array<{ name: string; isDir: b
 
 export function recordInstalled(workdir: string): Array<string> {
   const root = path.join(workdir, INSTALL_ROOT);
-  const entries = fs.existsSync(root) ? entriesIn(workdir, root) : [];
-  const names = [INSTALL_ROOT, ...entries.map(({ name }) => name)];
+
+  const entries = fs.existsSync(root)
+    ? [{ name: INSTALL_ROOT, isDir: true }, ...entriesIn(workdir, root)]
+    : [];
+
+  const names = entries.map(({ name }) => name);
   const record = path.join(path.dirname(workdir), INSTALLED);
   fs.writeFileSync(record, JSON.stringify(names), { mode: 0o600 });
 
