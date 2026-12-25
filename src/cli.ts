@@ -792,6 +792,7 @@ export interface ScorecardEntry extends Identity, TrialStats, RunConfig {
   latency_ms: number;
   steps: number;
   tool_calls: number;
+  skills_loaded: Record<string, number>;
   tokens: Omit<Usage, "steps">;
   judge_tokens: number;
   cost: number;
@@ -825,7 +826,9 @@ interface Row {
   latencyMs?: number;
   cost?: number;
   tokenUsage?: { assertions?: { total?: number } };
-  response?: { metadata?: { toolCalls?: Array<unknown>; usage?: Usage } };
+  response?: {
+    metadata?: { toolCalls?: Array<unknown>; usage?: Usage; skills?: Array<string> };
+  };
 }
 
 export function reduceResults(
@@ -886,6 +889,12 @@ export function reduceResults(
     const mean = (of: (row: Row) => number | undefined) =>
       rows.reduce((total, row) => total + (of(row) ?? 0), 0) / rows.length;
 
+    const loaded: Record<string, number> = {};
+
+    for (const skill of rows.flatMap((row) => row.response?.metadata?.skills ?? [])) {
+      loaded[skill] = (loaded[skill] ?? 0) + 1;
+    }
+
     const usage = (key: keyof Usage) => Math.round(mean((r) => r.response?.metadata?.usage?.[key]));
 
     entries.push({
@@ -901,6 +910,7 @@ export function reduceResults(
       latency_ms: Math.round(mean((r) => r.latencyMs)),
       steps: round4(mean((r) => r.response?.metadata?.usage?.steps)),
       tool_calls: round4(mean((r) => r.response?.metadata?.toolCalls?.length)),
+      skills_loaded: loaded,
       tokens: {
         first_step_input: usage("first_step_input"),
         peak_step_input: usage("peak_step_input"),

@@ -87,6 +87,19 @@ export function skillEvidence(context: EvidenceContext): string | undefined {
   return undefined;
 }
 
+export function loadedSkills(workdir: string, toolCalls: Array<ToolCall>): Array<string> {
+  const installedAt = path.join(workdir, ".opencode", "skills");
+  const installed = fs.existsSync(installedAt) ? fs.readdirSync(installedAt) : [];
+  const called = toolCalls.map((c) => (c.name === "skill" ? inputOf(c, "id") : undefined));
+
+  return [...new Set([...called, ...installed])]
+    .filter((skill) => typeof skill === "string")
+    .filter((skill) =>
+      skillEvidence({ vars: { workdir }, config: { skill }, metadata: { toolCalls } }),
+    )
+    .sort();
+}
+
 export default function assertSkillUsed(
   _output: string,
   context: EvidenceContext,

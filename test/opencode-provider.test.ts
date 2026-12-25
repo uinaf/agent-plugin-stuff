@@ -190,6 +190,7 @@ test("a run reports its answer, tool calls, cost and context use", async () => {
         { name: "skill", input: { id: "demo" }, output: "body", is_error: false },
         { name: "shell", input: { command: "false" }, output: "denied", is_error: true },
       ],
+      skills: ["demo"],
       usage: {
         steps: 2,
         first_step_input: 1000,

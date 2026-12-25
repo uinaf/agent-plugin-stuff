@@ -224,12 +224,15 @@ It prints one row per skill and agent, then each noisy scenario.
 
 ### Measures
 
-Each is a mean per trial. All but `judge_tokens` cover the agent only.
+Each is a mean per trial, except `skills_loaded`. All but `judge_tokens` cover the
+agent only. The result file holds the same numbers for every trial, under
+`response.metadata`.
 
 | Field                     | Meaning                                                           |
 | ------------------------- | ----------------------------------------------------------------- |
 | `latency_ms`              | Time from start to final message                                  |
 | `steps`, `tool_calls`     | Model calls, and tool calls including failed ones                 |
+| `skills_loaded`           | Every skill that loaded, with the number of trials it loaded in   |
 | `tokens.first_step_input` | Input of the first step: the fixed context plus the task          |
 | `tokens.peak_step_input`  | Largest input of one step: the context the run needed             |
 | `tokens.fresh_input`      | Input that no cache served or stored, summed over steps           |

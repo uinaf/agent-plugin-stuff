@@ -12,6 +12,7 @@ import {
   removeDir,
   tempDir,
 } from "./sandbox.ts";
+import { loadedSkills } from "./skill-evidence.ts";
 
 export interface OpencodeOptions {
   role: "agent" | "judge";
@@ -44,7 +45,7 @@ interface Response {
   cost?: number;
   latencyMs?: number;
   tokenUsage?: { prompt: number; completion: number; total: number; cached: number };
-  metadata?: { toolCalls: Array<ToolCall>; usage: Usage };
+  metadata?: { toolCalls: Array<ToolCall>; usage: Usage; skills?: Array<string> };
 }
 
 interface ProviderConfig {
@@ -401,7 +402,17 @@ export default class OpencodeProvider {
           workdir,
         });
 
-      return await (isAgent ? agentTurn(run) : run());
+      if (!isAgent) {
+        return await run();
+      }
+
+      const response = await agentTurn(run);
+
+      if (response.metadata !== undefined) {
+        response.metadata.skills = loadedSkills(workdir, response.metadata.toolCalls);
+      }
+
+      return response;
     } finally {
       (isAgent ? [tmp] : [tmp, base]).forEach(removeDir);
     }

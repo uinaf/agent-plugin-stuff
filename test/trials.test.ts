@@ -197,6 +197,7 @@ const measured = (input: number, steps: number) => ({
   response: {
     metadata: {
       toolCalls: Array.from({ length: steps - 1 }, () => ({})),
+      skills: steps === 4 ? ["demo", "near"] : ["demo"],
       usage: {
         steps,
         first_step_input: input,
@@ -263,6 +264,7 @@ test("reduceResults: a k-trial result becomes one row of means per trial", () =>
       latency_ms: 1000,
       steps: 3.6667,
       tool_calls: 2.6667,
+      skills_loaded: { demo: 3, near: 1 },
       tokens: {
         first_step_input: 2500,
         peak_step_input: 5000,
@@ -295,6 +297,7 @@ test("summarizeSkills: one row per skill and agent", () => {
     latency_ms: 0,
     steps: 1,
     tool_calls: 0,
+    skills_loaded: {},
     tokens: {
       first_step_input: 0,
       peak_step_input: 0,
@@ -1331,6 +1334,31 @@ test("generateRun: the config and manifests that carry criteria are owner-only",
     for (const t of config.tests) {
       assert.equal(fs.statSync(t.vars.manifest).mode & 0o777, 0o600);
     }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadedSkills: every skill a run loaded, by call or by reading the installed file", async () => {
+  const { loadedSkills } = await import("../src/skill-evidence.ts");
+  const dir = tmp("loaded");
+
+  try {
+    for (const name of ["demo", "read", "unused"]) {
+      fs.mkdirSync(path.join(dir, ".opencode/skills", name), { recursive: true });
+      fs.writeFileSync(path.join(dir, ".opencode/skills", name, "SKILL.md"), "x");
+    }
+
+    const calls = [
+      toolCall("skill", { id: "demo" }),
+      toolCall("skill", { id: "demo" }),
+      toolCall("skill", { id: "house-style" }),
+      toolCall("skill", { id: "unused" }, "denied", true),
+      readCall(".opencode/skills/read/SKILL.md"),
+    ].flatMap((call) => call.toolCalls);
+
+    assert.deepEqual(loadedSkills(dir, calls), ["demo", "house-style", "read"]);
+    assert.deepEqual(loadedSkills(path.join(dir, "missing"), []), []);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
