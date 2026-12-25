@@ -207,3 +207,6 @@ repository's agent guidance.
   installs none of them.
 - A trial is stopped after 15 minutes and a judge call after 5; both are errors.
   Every process a trial started in its workdir is killed when the trial ends.
+- A process the agent leaves running, such as a server, holds OpenCode open. The
+  run then ends 30 seconds after the final answer and keeps its result, with
+  [`left_running`](usage.md#measures) recorded.

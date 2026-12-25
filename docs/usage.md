@@ -237,7 +237,7 @@ wat    gateway/claude-opus-5-6#medium  10/12   5         0.61     0.94   0.88  1
 
 ### Measures
 
-Each is a mean per trial, except `skills_loaded`. All but `judge_tokens` cover the
+Each is a mean per trial, except `skills_loaded` and `left_running`. All but `judge_tokens` cover the
 agent only. The result file holds the same numbers for every trial, under
 `response.metadata`.
 
@@ -246,6 +246,7 @@ agent only. The result file holds the same numbers for every trial, under
 | `latency_ms`              | Time from start to final message                                  |
 | `steps`, `tool_calls`     | Model calls, and tool calls including failed ones                 |
 | `skills_loaded`           | Every skill that loaded, with the number of trials it loaded in   |
+| `left_running`            | Trials that ended with a process still running, such as a server  |
 | `tokens.first_step_input` | Input of the first step: the fixed context plus the task          |
 | `tokens.peak_step_input`  | Largest input of one step: the context the run needed             |
 | `tokens.fresh_input`      | Input that no cache served or stored, summed over steps           |

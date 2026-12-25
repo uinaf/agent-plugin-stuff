@@ -175,6 +175,7 @@ const MEASURED = {
   steps,
   tool_calls: 3,
   skills_loaded: { demo: 1, near: 1 },
+  left_running: 1,
   tokens: TOKENS,
   judge_tokens: 40,
   cost: 0.125,
@@ -211,7 +212,14 @@ function writeResult(
     latencyMs: 1200,
     cost: 0.125,
     tokenUsage: { total: 100, assertions: { total: 40 } },
-    response: { metadata: { toolCalls: [{}, {}, {}], usage: USAGE, skills: ["demo", "near"] } },
+    response: {
+      metadata: {
+        toolCalls: [{}, {}, {}],
+        usage: USAGE,
+        skills: ["demo", "near"],
+        left_running: true,
+      },
+    },
   });
 
   fs.writeFileSync(
@@ -538,6 +546,7 @@ function entry(skill: string, scenario: string, score: number, sha = "sha1"): Sc
     steps: 1,
     tool_calls: 0,
     skills_loaded: {},
+    left_running: 0,
     tokens: { ...TOKENS, output: 1 },
     judge_tokens: 0,
     cost: 0,

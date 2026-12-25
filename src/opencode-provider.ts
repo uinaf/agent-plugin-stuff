@@ -20,6 +20,7 @@ export interface OpencodeOptions {
   config: string;
   dir: string;
   timeout_ms?: number;
+  idle_ms?: number;
 }
 
 export interface ToolCall {
@@ -45,7 +46,12 @@ interface Response {
   cost?: number;
   latencyMs?: number;
   tokenUsage?: { prompt: number; completion: number; total: number; cached: number };
-  metadata?: { toolCalls: Array<ToolCall>; usage: Usage; skills?: Array<string> };
+  metadata?: {
+    toolCalls: Array<ToolCall>;
+    usage: Usage;
+    skills?: Array<string>;
+    left_running?: true;
+  };
 }
 
 interface ProviderConfig {
@@ -55,6 +61,7 @@ interface ProviderConfig {
 }
 
 const TIMEOUT_MS = { agent: 15 * 60_000, judge: 5 * 60_000 };
+const IDLE_MS = 30_000;
 const STDERR_CAP = 4000;
 const MIN_SECRET = 8;
 
@@ -294,6 +301,7 @@ class Transcript {
     output: 0,
   };
   toolCalls: Array<ToolCall> = [];
+  answered = false;
   private message: string | undefined;
 
   consume(line: string): void {
@@ -305,6 +313,12 @@ class Transcript {
 
     const type = string(event.type, "event type");
     const part = record(event.part) ? event.part : {};
+
+    if (type === "background_wait") {
+      return;
+    }
+
+    this.answered = false;
 
     if (type === "text") {
       const message = string(part.messageID, "text message");
@@ -330,6 +344,7 @@ class Transcript {
       const usage = this.usage;
 
       this.finish = string(part.reason, "finish reason");
+      this.answered = this.finish === "stop" && this.output !== "";
       this.cost += count(part.cost, "cost");
       usage.first_step_input = usage.steps === 0 ? input : usage.first_step_input;
       usage.peak_step_input = Math.max(usage.peak_step_input, input);
@@ -454,6 +469,9 @@ export default class OpencodeProvider {
       let stdout = "";
       let stderr = "";
       let stopped: string | undefined;
+      let lastEvent = started;
+      let leftRunning = false;
+      let idle: NodeJS.Timeout | undefined;
 
       const killTree = (): void => {
         if (child.pid !== undefined) {
@@ -463,17 +481,23 @@ export default class OpencodeProvider {
         killIn(roots, ids);
       };
 
-      const stop = (reason: string): void => {
-        stopped ??= reason;
+      const end = (): void => {
         killTree();
         child.stdout.destroy();
         child.stderr.destroy();
       };
 
+      const stop = (reason: string): void => {
+        stopped ??= reason;
+        end();
+      };
+
       const consume = (line: string): void => {
-        if (stopped !== undefined || !line.trim()) {
+        if (stopped !== undefined || leftRunning || !line.trim()) {
           return;
         }
+
+        const answered = transcript.answered;
 
         try {
           transcript.consume(redact(line));
@@ -481,6 +505,22 @@ export default class OpencodeProvider {
           stop(
             `opencode emitted an invalid event: ${error instanceof SyntaxError ? "not JSON" : String(error)}`,
           );
+
+          return;
+        }
+
+        if (answered && transcript.answered) {
+          return;
+        }
+
+        lastEvent = performance.now();
+        clearTimeout(idle);
+
+        if (transcript.answered) {
+          idle = setTimeout(() => {
+            leftRunning = true;
+            end();
+          }, this.config.idle_ms ?? IDLE_MS);
         }
       };
 
@@ -511,13 +551,14 @@ export default class OpencodeProvider {
       child.on("exit", killTree);
       child.on("close", (code, exitSignal) => {
         clearTimeout(timer);
+        clearTimeout(idle);
         signal?.removeEventListener("abort", abort);
         consume(stdout);
 
         const error =
           stopped ??
           (transcript.failure === undefined ? undefined : `opencode: ${transcript.failure}`) ??
-          (code === 0
+          (code === 0 || leftRunning
             ? undefined
             : `opencode exited ${exitSignal ?? code}: ${redact(stderr.trim()) || "no diagnostics"}`) ??
           (transcript.finish === undefined || transcript.finish === "tool-calls"
@@ -532,14 +573,14 @@ export default class OpencodeProvider {
             ? {
                 output,
                 cost,
-                latencyMs: Math.round(performance.now() - started),
+                latencyMs: Math.round(lastEvent - started),
                 tokenUsage: {
                   prompt: input,
                   completion: usage.output,
                   total: input + usage.output,
                   cached: usage.cache_read,
                 },
-                metadata: { toolCalls, usage },
+                metadata: { toolCalls, usage, ...(leftRunning ? { left_running: true } : {}) },
               }
             : { error },
         );

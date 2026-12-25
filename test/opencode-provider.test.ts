@@ -313,6 +313,46 @@ for (const [stdio, detached] of [
   });
 }
 
+test("a server left running ends the run after its answer and keeps the result", async () => {
+  const { latencyMs, ...result } = await call(
+    `tool("shell", { command: "npm start &" }, ""); finish("tool-calls");
+     setTimeout(() => {
+       text("It runs."); finish("stop", { input: 7 });
+       const wait = () => emit({ type: "background_wait" });
+       wait(); setInterval(wait, 200);
+       ${helper("inherit", true)}
+       process.on("SIGTERM", () => {});
+       setInterval(() => {}, 1000);
+     }, 900);`,
+    { idle_ms: 600, timeout_ms: 20_000 },
+  );
+
+  assert.equal(result.error, undefined, "a pause between steps is no end");
+  assert.equal(result.output, "It runs.");
+  assert.equal(result.metadata?.left_running, true);
+  assert.equal(result.metadata?.usage.fresh_input, 7);
+  assert.ok(latencyMs !== undefined && latencyMs >= 900 && latencyMs < 1500, "without the wait");
+  assert.equal(await helperIsGone(), true);
+});
+
+test("a run that goes on after an answer is not cut short", async () => {
+  const result = await call(
+    `text("First.", "m1"); finish();
+     setTimeout(() => { text("Second.", "m2"); finish(); }, 200);`,
+    { idle_ms: 600 },
+  );
+
+  assert.equal(result.output, "Second.");
+  assert.equal(result.metadata?.left_running, undefined);
+
+  const silent = await call('finish("stop"); setInterval(() => {}, 1000);', {
+    idle_ms: 100,
+    timeout_ms: 1000,
+  });
+
+  assert.deepEqual(silent, { error: "opencode timed out after 1000ms" }, "no answer, no result");
+});
+
 test("a run past its timeout is an error and leaves no process", async () => {
   const result = await call(
     `text("x"); finish(); ${helper("inherit", true)} process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);`,

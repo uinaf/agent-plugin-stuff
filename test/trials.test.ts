@@ -268,6 +268,7 @@ test("reduceResults: a k-trial result becomes one row of means per trial", () =>
       steps: 3.6667,
       tool_calls: 2.6667,
       skills_loaded: { demo: 3, near: 1 },
+      left_running: 0,
       tokens: {
         first_step_input: 2500,
         peak_step_input: 5000,
@@ -305,6 +306,7 @@ const scored = (
   steps: 1,
   tool_calls: 0,
   skills_loaded: {},
+  left_running: 0,
   tokens: {
     first_step_input: 0,
     peak_step_input: peak,

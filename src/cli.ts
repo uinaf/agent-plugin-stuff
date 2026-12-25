@@ -806,6 +806,7 @@ export interface ScorecardEntry extends Identity, TrialStats, RunConfig {
   steps: number;
   tool_calls: number;
   skills_loaded: Record<string, number>;
+  left_running: number;
   tokens: Omit<Usage, "steps">;
   judge_tokens: number;
   cost: number;
@@ -841,7 +842,12 @@ interface Row {
   cost?: number;
   tokenUsage?: { assertions?: { total?: number } };
   response?: {
-    metadata?: { toolCalls?: Array<unknown>; usage?: Usage; skills?: Array<string> };
+    metadata?: {
+      toolCalls?: Array<unknown>;
+      usage?: Usage;
+      skills?: Array<string>;
+      left_running?: boolean;
+    };
   };
 }
 
@@ -926,6 +932,7 @@ export function reduceResults(
       steps: round4(mean((r) => r.response?.metadata?.usage?.steps)),
       tool_calls: round4(mean((r) => r.response?.metadata?.toolCalls?.length)),
       skills_loaded: loaded,
+      left_running: rows.filter((row) => row.response?.metadata?.left_running === true).length,
       tokens: {
         first_step_input: usage("first_step_input"),
         peak_step_input: usage("peak_step_input"),
