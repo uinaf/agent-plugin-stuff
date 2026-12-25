@@ -154,6 +154,22 @@ better or worse. A scenario's result aggregates its trials:
 One errored trial, a result with fewer rows than trials, or a row without its
 checklist and `skill-used` components makes the whole scenario an ERROR.
 
+### Invocation
+
+A run has one of three variants, and results of each are kept apart:
+
+| Variant   | Skill     | Prompt                               | Question it answers                |
+| --------- | --------- | ------------------------------------ | ---------------------------------- |
+| `control` | none      | the task                             | What does the model do on its own? |
+| `named`   | installed | the task, after a line that names it | What does the skill add when used? |
+| `auto`    | installed | the task                             | Does the model find it, and gain?  |
+
+`--invocation named|auto` picks one for `run` or `sweep`. The default is what
+your users get: `named` for a skill with `disable-model-invocation: true`,
+`auto` for the others. `auto` lists such a hidden skill, which shows whether it
+should stay hidden. `named` on a listed skill shows what naming it in a brief
+gains.
+
 ### Control
 
 `--control` runs a scenario without the skill: nothing is installed, a hidden
@@ -247,8 +263,7 @@ Each successful run writes a `<name>.meta.json` sidecar next to its result:
 ```
 
 The sidecar is the result's identity; the file name only has to be unique.
-`variant` is `auto` when the agent got the plain task, `named` when the prompt
-named a [hidden skill](scenarios.md#hidden-skills), and `control`.
+`variant` is the [invocation](#invocation).
 
 `summarize` refuses to mix skills-tree revisions, or judge, trials or isolation
 within an agent, retained rows included, and leaves the scorecard unchanged.

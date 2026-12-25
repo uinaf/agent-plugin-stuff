@@ -52,7 +52,14 @@ export function parseArgs(argv: Array<string>): {
   const positional: Array<string> = [];
   const flags = new Map<string, string | true>();
 
-  const takesValue = new Set(["--root", "--agent", "--judge", "--config", "--trials"]);
+  const takesValue = new Set([
+    "--root",
+    "--agent",
+    "--judge",
+    "--config",
+    "--trials",
+    "--invocation",
+  ]);
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -113,6 +120,25 @@ function modelReference(flags: Map<string, string | true>, flag: string): string
   return value;
 }
 
+function invocation(flags: Map<string, string | true>): Pick<RunOptions, "control" | "invocation"> {
+  const control = flags.get("--control") === true;
+  const value = flags.get("--invocation");
+
+  if (value === undefined) {
+    return { control };
+  }
+
+  if (value !== "named" && value !== "auto") {
+    throw new Error(`--invocation must be named or auto, got ${JSON.stringify(value)}`);
+  }
+
+  if (control) {
+    throw new Error("--control installs no skill, so it takes no --invocation");
+  }
+
+  return { control, invocation: value };
+}
+
 export function runOptions(flags: Map<string, string | true>): RunOptions {
   const agent = modelReference(flags, "--agent");
   const judge = modelReference(flags, "--judge");
@@ -126,7 +152,7 @@ export function runOptions(flags: Map<string, string | true>): RunOptions {
     agent,
     judge,
     config: path.resolve(config),
-    control: flags.get("--control") === true,
+    ...invocation(flags),
     trials: flags.has("--trials")
       ? parsePositiveInt("--trials", flags.get("--trials") as string)
       : 1,
@@ -613,7 +639,7 @@ function discoverScenarios(root: string): Array<string> {
 }
 
 const RUN_FLAGS =
-  "--agent PROVIDER/MODEL[#VARIANT] --judge PROVIDER/MODEL[#VARIANT] [--config FILE] [--root DIR] [--trials K] [--control]";
+  "--agent PROVIDER/MODEL[#VARIANT] --judge PROVIDER/MODEL[#VARIANT] [--config FILE] [--root DIR] [--trials K] [--control | --invocation named|auto]";
 
 function warnHostRun(): void {
   if (isIsolated()) {

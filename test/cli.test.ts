@@ -52,7 +52,7 @@ test("parseArgs: unknown and repeated flags are rejected", () => {
   assert.throws(() => parseArgs(["--nope"]), /unknown flag: --nope/);
   assert.throws(() => parseArgs(["--judge=other"]), /unknown flag/);
 
-  for (const flag of ["--agent", "--judge", "--config", "--root", "--trials"]) {
+  for (const flag of ["--agent", "--judge", "--config", "--root", "--trials", "--invocation"]) {
     assert.throws(() => parseArgs([flag, "a", flag, "b"]), new RegExp(`${flag} may only be`));
   }
 });
@@ -371,6 +371,14 @@ test("run and sweep reject a wrong command line before an eval starts", () => {
       [["--agent", "p/m#a#b", "--judge", JUDGE], /--agent must be provider\/model/],
       [models, /--config or SKILLCHECK_OPENCODE_CONFIG/],
       [[...models, "--harness", "codex"], /unknown flag: --harness/],
+      [
+        [...models, "--config", config, "--invocation", "skill"],
+        /must be named or auto, got "skill"/,
+      ],
+      [
+        [...models, "--config", config, "--invocation", "auto", "--control"],
+        /--control installs no skill, so it takes no --invocation/,
+      ],
       [[...models, "--agent-effort", "low"], /unknown flag: --agent-effort/],
       [[...models, "--judge-effort", "low"], /unknown flag: --judge-effort/],
       [[...models, "--max-turns", "2"], /unknown flag: --max-turns/],

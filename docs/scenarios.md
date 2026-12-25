@@ -182,10 +182,11 @@ that the deliverable fits.
 
 ## Hidden skills
 
-A skill with `disable-model-invocation: true` is invoke-only. The eval copy has
-the flag stripped. The prompt names the skill and points to its installed
-`SKILL.md` relative to the working directory. This measures behavior when
-invoked. Controls get the original task without the pointer.
+A skill with `disable-model-invocation: true` is invoke-only, so its scenarios
+run as `named` by default: the prompt names the skill and points to its installed
+`SKILL.md` relative to the working directory. [`--invocation auto`](usage.md#invocation)
+gives the plain task and strips the flag from the eval copy, so OpenCode lists
+the skill.
 
 ## The workdir
 

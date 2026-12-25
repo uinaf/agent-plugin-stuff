@@ -969,11 +969,6 @@ test("control: installs no skill, drops the hidden invocation, never requires sk
     );
     assert.ok(task.endsWith(plain));
     assert.match(plain, /^Rewrite the note below/);
-    assert.doesNotMatch(
-      fs.readFileSync(path.join(named.workdir, ".opencode/skills/demo/SKILL.md"), "utf8"),
-      /disable-model-invocation/,
-    );
-
     assert.equal(named.config.tests[0].assert[1].config.required, true);
     assert.equal(control.config.tests[0].assert[1].config.required, false);
     assert.deepEqual(control.config.providers[0].config.model, AGENT, "same agent, same tools");
@@ -982,14 +977,37 @@ test("control: installs no skill, drops the hidden invocation, never requires sk
   }
 });
 
-test("a model-invocable skill gets the plain task", () => {
-  const dir = tmp("auto");
+test("invocation: either kind of skill can be named in the prompt or left to be found", () => {
+  const dir = tmp("invocation");
 
   try {
-    const auto = generate(dir);
-    const control = generate(dir, { control: true });
-    assert.equal(auto.variant, "auto");
-    assert.equal(auto.config.tests[0].vars.task, control.config.tests[0].vars.task);
+    for (const hidden of [true, false]) {
+      const { scenarioDir } = demoRoot(path.join(dir, String(hidden)), hidden);
+      const run = (opts: Partial<RunOptions> = {}) => generate(dir, opts, scenarioDir);
+      const control = run({ control: true });
+      const named = run({ invocation: "named" });
+      const auto = run({ invocation: "auto" });
+      const plain: string = control.config.tests[0].vars.task;
+
+      assert.deepEqual(
+        [control.variant, named.variant, auto.variant, run().variant],
+        ["control", "named", "auto", hidden ? "named" : "auto"],
+      );
+      assert.equal(new Set([control.name, named.name, auto.name]).size, 3);
+      assert.equal(auto.config.tests[0].vars.task, plain);
+      assert.match(named.config.tests[0].vars.task, /^Use the demo skill for this task\./);
+
+      for (const invocation of ["named", "auto"] as const) {
+        const { workdir, config } = run({ invocation });
+        const installed = path.join(workdir, ".opencode/skills/demo/SKILL.md");
+        assert.equal(config.tests[0].assert[1].config.required, true);
+        assert.equal(
+          fs.readFileSync(installed, "utf8").includes("disable-model-invocation: true"),
+          hidden && invocation === "named",
+          "only auto puts a hidden skill in the list",
+        );
+      }
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

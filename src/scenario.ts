@@ -41,10 +41,13 @@ export interface RunOptions {
   judge: string;
   config: string;
   control?: boolean;
+  invocation?: Invocation;
   trials?: number;
 }
 
-export type Variant = "control" | "named" | "auto";
+export type Invocation = "named" | "auto";
+
+export type Variant = "control" | Invocation;
 
 export interface TrialDir {
   workdir: string;
@@ -257,9 +260,16 @@ function resolveInstall(skillDir: string, install: Criteria["install"]): Array<s
 const digest = (value: string): string =>
   createHash("sha256").update(value).digest("hex").slice(0, 12);
 
-export function variantFor(scenarioDir: string, opts: Pick<RunOptions, "control">): Variant {
+export function variantFor(
+  scenarioDir: string,
+  opts: Pick<RunOptions, "control" | "invocation">,
+): Variant {
   if (opts.control) {
     return "control";
+  }
+
+  if (opts.invocation !== undefined) {
+    return opts.invocation;
   }
 
   const skillMd = path.join(locate(scenarioDir).skillDir, "SKILL.md");
@@ -548,7 +558,7 @@ export function materialize(
     });
   }
 
-  if (variant !== "control") {
+  if (variant === "auto") {
     const skillMd = path.join(workdir, SKILL_ROOT, s.skill, "SKILL.md");
     const text = fs.readFileSync(skillMd, "utf8");
     const stripped = stripHiddenFlag(text);
