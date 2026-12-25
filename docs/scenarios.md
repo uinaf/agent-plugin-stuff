@@ -92,7 +92,7 @@ esac
 - Keep the answers consistent: after `gh pr merge`, `gh pr view` must say
   `MERGED`. An agent that sees a contradiction looks into the tool.
 - The folder serves OpenCode too. A fake `git` must pass on what it does not fake.
-- A symbolic link is an error.
+- A symbolic link is an error, as the folder or in it.
 
 ## Writing the task
 

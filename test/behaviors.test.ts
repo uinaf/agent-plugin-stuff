@@ -237,6 +237,17 @@ test("loadContext: refuses a folder it could not install as a user gets it", () 
   const linked = context("linked", { "rules/a.md": "a", "skills/ship/SKILL.md": skillMd("ship") });
   fs.symlinkSync(path.join(root, "provider.json"), path.join(linked, "skills/ship/key.json"));
   refused(linked, /contains a symbolic link: .*skills\/ship\/key\.json$/);
+
+  for (const target of [path.join(root, "contexts/other/rules"), path.join(root, "gone")]) {
+    write({ "contexts/other/rules/a.md": "from another plugin" });
+    const dir = context("folder-link", { "skills/ship/SKILL.md": skillMd("ship") });
+    fs.symlinkSync(target, path.join(dir, "rules"));
+    refused(dir, /folder-link: rules\/ is a symbolic link$/);
+    fs.rmSync(dir, { recursive: true });
+  }
+
+  refused(context("file", { rules: "a", "skills/ship/SKILL.md": "x" }), /rules\/ is not a folder$/);
+  refused("", /--context needs a plugin folder or none$/);
 });
 
 test("a behavior gets the rules and skills of its context, and no skill is under test", () => {
@@ -674,4 +685,21 @@ test("lint: covers a root that has only behaviors/", () => {
 
   fs.symlinkSync("/usr/bin/true", path.join(dir, "bin/git"));
   rejected("bin/ contains a symbolic link: git");
+
+  for (const part of ["bin", "workdir"]) {
+    const folder = path.join(dir, part);
+    fs.rmSync(folder, { recursive: true });
+
+    for (const target of [path.join(root, "skills/ship"), path.join(root, "gone")]) {
+      fs.symlinkSync(target, folder);
+      rejected(`${part}/ is a symbolic link`);
+      fs.rmSync(folder);
+    }
+
+    fs.mkdirSync(folder);
+  }
+
+  assert.deepEqual(lintSkills(root).errors, []);
+  const { workdir } = generate(dir, { context: loadContext("none") });
+  assert.deepEqual(fs.readdirSync(path.join(path.dirname(workdir), "bin")), [], "an empty bin/");
 });

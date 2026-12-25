@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { readTree } from "./tree.ts";
+import { hasFolder, readTree } from "./tree.ts";
 import type { TreeFile } from "./tree.ts";
 
 export interface Context {
@@ -46,6 +46,10 @@ export function loadContext(value: string): Context {
     return contextOf(NO_CONTEXT, []);
   }
 
+  if (value === "") {
+    throw new Error("--context needs a plugin folder or none");
+  }
+
   const dir = path.resolve(value);
   const name = path.basename(dir);
 
@@ -60,7 +64,7 @@ export function loadContext(value: string): Context {
   const context = contextOf(
     name,
     ["rules", "skills"]
-      .filter((part) => fs.existsSync(path.join(dir, part)))
+      .filter((part) => hasFolder(path.join(dir, part), `--context ${value}: ${part}/`))
       .flatMap((part) =>
         readTree(path.join(dir, part), `--context ${value}`).map((entry) => ({
           ...entry,

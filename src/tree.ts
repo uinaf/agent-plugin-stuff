@@ -7,6 +7,21 @@ export interface TreeFile {
   mode: number;
 }
 
+// SAFETY: a linked folder brings in files from outside, and a dangling link would pass for a missing folder.
+export function hasFolder(dir: string, label: string): boolean {
+  const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+
+  if (stat?.isSymbolicLink() === true) {
+    throw new Error(`${label} is a symbolic link`);
+  }
+
+  if (stat?.isDirectory() === false) {
+    throw new Error(`${label} is not a folder`);
+  }
+
+  return stat !== undefined;
+}
+
 export function readTree(dir: string, label: string): Array<TreeFile> {
   return fs
     .readdirSync(dir, { recursive: true, withFileTypes: true })

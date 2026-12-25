@@ -201,9 +201,11 @@ skillcheck run behaviors/<topic>/<scenario> --context ../plugin --agent ... --ju
   `skills/` are left out.
 
 The variant is the folder's base name, so give a candidate its own name. The files
-are read once, before the first scenario. These are errors: a folder that ships
-neither, a symbolic link in `rules/` or `skills/`, a folder named `none`, and a
-rule whose name OpenCode reads as a pattern, such as `a[1].md`.
+are read once, before the first scenario. These are errors:
+
+- A folder that ships neither rules nor skills, or that is named `none`.
+- A symbolic link, as `rules/` or `skills/` or anywhere in them.
+- A rule whose name OpenCode reads as a pattern, such as `a[1].md`.
 
 A behavior scenario needs `--context`, and a skill scenario refuses it.
 `--context` takes no `--control` or `--invocation`. To combine several plugins,

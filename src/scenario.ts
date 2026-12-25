@@ -6,7 +6,7 @@ import type { Context } from "./context.ts";
 import type { OpencodeOptions } from "./opencode-provider.ts";
 import { createRepository, recordStart, runSetup } from "./repository.ts";
 import { giveToAgent, openToAgent, SKIPPED_DIRS } from "./sandbox.ts";
-import { readTree, writeTree } from "./tree.ts";
+import { hasFolder, readTree, writeTree } from "./tree.ts";
 
 export const FILE_BLOCK = /^=+ FILE: (.+?) =+\n([\s\S]*?)\n=+ END FILE =+$/gm;
 
@@ -158,9 +158,9 @@ export function loadScenario(scenarioDir: string): Scenario {
   const loaded: ScenarioFiles = {
     task,
     files,
-    ...(fs.existsSync(repository) ? { repository } : {}),
+    ...(hasFolder(repository, "workdir/") ? { repository } : {}),
     ...(fs.existsSync(setup) ? { setup: fs.readFileSync(setup, "utf8") } : {}),
-    ...(fs.existsSync(bin) ? { bin } : {}),
+    ...(hasFolder(bin, "bin/") ? { bin } : {}),
     criteria,
   };
 
@@ -620,6 +620,7 @@ function installSkills(s: SkillScenario, workdir: string, variant: string): void
 }
 
 function installTools(source: string, bin: string): void {
+  fs.mkdirSync(bin);
   writeTree(readTree(source, "bin/"), bin);
 
   for (const e of [bin, ...treeOf(bin).map(({ file }) => path.join(bin, file))]) {
