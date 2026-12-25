@@ -1903,10 +1903,18 @@ fs.appendFileSync(${JSON.stringify(log)}, "agent\\n");
 fs.writeFileSync("test/total.sh", "exit 0\\n");
 fs.writeFileSync("notes.md", "x");
 tool("skill", { id: "demo" }, "body");
-setTimeout(() => {
+const done = () => {
   fs.appendFileSync(${JSON.stringify(log)}, "agent done\\n");
   text("Fixed."); finish();
-}, slow ? 1500 : 0);`,
+};
+const deadline = Date.now() + 20_000;
+const afterBothStarted = () => {
+  const started = fs.readFileSync(${JSON.stringify(log)}, "utf8").split("agent\\n").length - 1;
+  if (started === 2 || Date.now() > deadline) done();
+  else setTimeout(afterBothStarted, 20);
+};
+if (slow) setTimeout(done, 1500);
+else afterBothStarted();`,
         "--trials",
         "2",
       );
@@ -1920,9 +1928,14 @@ setTimeout(() => {
         "9 of 20: the edited test passes alone and fails once restored",
       );
       assert.equal(entry.judge_tokens, 0, "commands need no judge");
-      assert.ok(entry.latency_ms < 1500, "the wait for the other agent is not latency");
 
       const raw = JSON.parse(fs.readFileSync(only(results), "utf8"));
+
+      const [fast, slow] = raw.results.results
+        .map((r: { latencyMs: number }) => r.latencyMs)
+        .sort((a: number, b: number) => a - b);
+
+      assert.ok(slow - fast > 750, `the wait for the other agent is not latency: ${fast}, ${slow}`);
 
       const checklist = raw.results.results[0].gradingResult.componentResults.find(
         (c: { metadata?: object }) => c.metadata !== undefined && "assertionSet" in c.metadata,
