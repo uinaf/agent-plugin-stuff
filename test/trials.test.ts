@@ -1234,7 +1234,10 @@ test("isolated image: the env marker alone on a host claims nothing", () => {
   }
 });
 
-test("materialize: input files cannot escape or reach what OpenCode loads", () => {
+const inlineTask = (...names: Array<string>) =>
+  `Do it.\n\n${names.map((name) => `======= FILE: ${name} =======\nx\n======= END FILE =======\n`).join("\n")}`;
+
+test("materialize: input files cannot escape, reach OpenCode's settings or replace a skill", () => {
   const dir = tmp("reserved");
 
   try {
@@ -1245,16 +1248,48 @@ test("materialize: input files cannot escape or reach what OpenCode loads", () =
       [".opencode/skills/x/SKILL.md", /reserved path/],
       ["opencode.json", /reserved path/],
       ["opencode.jsonc", /reserved path/],
-      [".claude/skills/x/SKILL.md", /reserved path/],
-      [".agents/skills/x/SKILL.md", /reserved path/],
       ["node_modules/x/index.js", /reserved path/],
+      [".git/config", /reserved path/],
+      ["vendor/lib/.git/config", /reserved path/],
+      [".claude/skills/demo/SKILL.md", /ID of the installed skill demo/],
+      [".agents/skills/team/demo/SKILL.md", /ID of the installed skill demo/],
+      [".agents/skills/demo.md", /ID of the installed skill demo/],
     ] as const) {
-      fs.writeFileSync(
-        path.join(scenarioDir, "task.md"),
-        `Do it.\n\n======= FILE: ${name} =======\nx\n======= END FILE =======\n`,
-      );
-      assert.throws(() => generate(dir, {}, scenarioDir), message, name);
+      fs.writeFileSync(path.join(scenarioDir, "task.md"), inlineTask(name));
+
+      for (const control of [false, true]) {
+        assert.throws(() => generate(dir, { control }, scenarioDir), message, name);
+      }
     }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("materialize: a starting repository may bring its own agent files", () => {
+  const dir = tmp("agent-files");
+
+  try {
+    const { scenarioDir } = demoRoot(dir);
+
+    const files = [
+      ".agents/skills/other.md",
+      ".claude/skills/demo/notes.md",
+      ".claude/skills/other/SKILL.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "skills/demo/SKILL.md",
+    ];
+
+    fs.writeFileSync(path.join(scenarioDir, "task.md"), inlineTask(...files));
+    const { workdir, config } = generate(dir, {}, scenarioDir);
+
+    for (const file of files) {
+      assert.equal(fs.readFileSync(path.join(workdir, file), "utf8"), "x\n", file);
+    }
+
+    const manifest = JSON.parse(fs.readFileSync(config.tests[0].vars.manifest, "utf8"));
+    assert.deepEqual(Object.keys(manifest).sort(), files, "the judge sees changes to them");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

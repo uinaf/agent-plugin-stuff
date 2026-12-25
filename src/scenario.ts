@@ -348,14 +348,42 @@ function skillMarkdown(dir: string): Array<string> {
   return out;
 }
 
-const RESERVED = new Set([
-  ".opencode",
-  ".claude",
-  ".agents",
-  "node_modules",
-  "opencode.json",
-  "opencode.jsonc",
-]);
+const RESERVED = new Set([".opencode", "node_modules", "opencode.json", "opencode.jsonc"]);
+
+function skillIdOf(file: string): string | undefined {
+  const [, id] =
+    file.match(/^\.(?:claude|agents)\/skills\/(?:.+\/)?([^/]+)\/SKILL\.md$/) ??
+    file.match(/^\.(?:claude|agents)\/skills\/([^/]+)\.md$/) ??
+    [];
+
+  return id;
+}
+
+// SAFETY: a fixture must not reach what OpenCode loads as settings, or stand in for a skill under test, above all in a control.
+function assertFixture(file: string, skills: Array<string>): void {
+  if (RESERVED.has(file.split("/")[0]) || file.split("/").includes(".git")) {
+    throw new Error(`starting file targets a reserved path: ${file}`);
+  }
+
+  const id = skillIdOf(file);
+
+  if (id !== undefined && skills.includes(id)) {
+    throw new Error(`starting file ${file} has the ID of the installed skill ${id}`);
+  }
+}
+
+export function installedSkills(s: Pick<Scenario, "skillDir" | "alternatives">): Array<string> {
+  const skillsRoot = path.dirname(s.skillDir);
+
+  return [
+    ...new Set(
+      [s.skillDir, ...s.alternatives.map((name) => path.join(skillsRoot, name))].flatMap((dir) => [
+        path.basename(dir),
+        ...linkedSiblings(dir),
+      ]),
+    ),
+  ];
+}
 
 export const MISPLACED_EVALS = "scenarios live in evals/<skill>/<scenario>/, not in the skill";
 
@@ -372,7 +400,8 @@ export function materialize(
 
   const seen = new Set<string>();
 
-  // SAFETY: fixtures stay below workdir and outside the paths OpenCode loads settings and skills from.
+  const skills = installedSkills(s);
+
   const planned = s.files.map((f) => {
     const dest = path.resolve(workdir, f.name);
     const rel = path.relative(workdir, dest);
@@ -381,9 +410,7 @@ export function materialize(
       throw new Error(`embedded file escapes workdir: ${f.name}`);
     }
 
-    if (RESERVED.has(rel.split(path.sep)[0])) {
-      throw new Error(`embedded file targets a reserved path: ${f.name}`);
-    }
+    assertFixture(rel.split(path.sep).join("/"), skills);
 
     if (seen.has(dest)) {
       throw new Error(`duplicate embedded file: ${f.name}`);
@@ -401,18 +428,7 @@ export function materialize(
 
   const skillsRoot = path.dirname(s.skillDir);
 
-  const installed =
-    variant === "control"
-      ? []
-      : [
-          ...new Set([
-            s.skill,
-            ...linkedSiblings(s.skillDir),
-            ...s.alternatives.flatMap((a) => [a, ...linkedSiblings(path.join(skillsRoot, a))]),
-          ]),
-        ];
-
-  for (const name of installed) {
+  for (const name of variant === "control" ? [] : skills) {
     const from = fs.realpathSync(path.join(skillsRoot, name));
     fs.cpSync(from, path.join(workdir, SKILL_ROOT, name), {
       recursive: true,

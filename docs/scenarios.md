@@ -32,8 +32,11 @@ Fix the failing check in the config below.
 
 The prompt then says "Input file `config.json` is available in your working
 directory." Destinations must stay under the workdir, must not collide, and
-must not target `.opencode/`, `.claude/`, `.agents/`, `node_modules/`, or
-`opencode.json[c]`.
+must not target `.git/`, `.opencode/`, `node_modules/`, or `opencode.json[c]`.
+
+`AGENTS.md`, `CLAUDE.md`, `.claude/` and `.agents/` are allowed, and OpenCode
+loads the rules and skills in them. A skill there with the ID of an installed
+one is an error, also in a control.
 
 Write the task the way a user would, without the skill's name, its steps, or
 the checklist: routing is part of what is measured.
