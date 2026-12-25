@@ -1686,7 +1686,11 @@ test("discovery: scenarios sit beside the skills of the root and of each cli pac
     fs.cpSync(scenario, path.join(dir, "skills", "demo", "evals", "old"), { recursive: true });
     assert.deepEqual(liveScenarios(dir), new Set(["demo\0basic", "demo\0tool"]));
     const packaged = locate(path.join(dir, "cli", "tool", "evals", "demo", "tool"));
-    assert.equal(packaged.skillDir, path.join(dir, "cli", "tool", "skills", "demo"));
+    assert.deepEqual(packaged, {
+      skill: "demo",
+      scenario: "tool",
+      skillDir: path.join(dir, "cli", "tool", "skills", "demo"),
+    });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

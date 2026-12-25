@@ -5,10 +5,12 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { loadContext, NO_CONTEXT } from "./context.ts";
 import { lintSkills } from "./lint.ts";
 import { assertModel, opencodeVersion } from "./opencode-provider.ts";
 import type { Usage } from "./opencode-provider.ts";
 import {
+  behaviorDirs,
   generateRun,
   locate,
   PASS_THRESHOLD,
@@ -61,6 +63,7 @@ export function parseArgs(argv: Array<string>): {
     "--config",
     "--trials",
     "--invocation",
+    "--context",
   ]);
 
   for (let i = 0; i < argv.length; i++) {
@@ -122,9 +125,22 @@ function modelReference(flags: Map<string, string | true>, flag: string): string
   return value;
 }
 
-function invocation(flags: Map<string, string | true>): Pick<RunOptions, "control" | "invocation"> {
+function installation(
+  flags: Map<string, string | true>,
+): Pick<RunOptions, "control" | "invocation" | "context"> {
   const control = flags.get("--control") === true;
   const value = flags.get("--invocation");
+  const context = flags.get("--context");
+
+  if (typeof context === "string") {
+    if (control || value !== undefined) {
+      throw new Error(
+        "--context runs behavior scenarios, which test no skill, so it takes no --control or --invocation",
+      );
+    }
+
+    return { context: loadContext(context) };
+  }
 
   if (value === undefined) {
     return { control };
@@ -154,7 +170,7 @@ export function runOptions(flags: Map<string, string | true>): RunOptions {
     agent,
     judge,
     config: path.resolve(config),
-    ...invocation(flags),
+    ...installation(flags),
     trials: flags.has("--trials")
       ? parsePositiveInt("--trials", flags.get("--trials") as string)
       : 1,
@@ -262,20 +278,20 @@ interface RunOutcome {
   name: string;
   rc?: number;
   resultPath: string;
-  stats?: TrialStats;
+  stats?: Stats;
   error?: string;
 }
 
 export interface Trial {
   score: number;
   pass: boolean;
-  skillUsed: boolean;
+  skillUsed?: boolean;
   failedRequired?: Array<string>;
 }
 
 export type Verdict = { trials: Array<Trial> } | { error: string };
 
-interface Stats {
+interface EvalStats {
   successes?: number;
   failures?: number;
   errors?: number;
@@ -295,8 +311,14 @@ const GRADED_REASONS = new Set([0, 1]);
 // SAFETY: an errored trial stays an ERROR (exit 2); scoring it 0 would masquerade as a judge's verdict.
 const ERRORED_REASON = 2;
 
-export function classifyResult(raw: unknown, expectedTrials?: number): Verdict {
-  const root = raw as { results?: { results?: unknown; stats?: Stats | null } } | undefined;
+type Tested = "skill" | "behavior";
+
+export function classifyResult(
+  raw: unknown,
+  expectedTrials?: number,
+  tested: Tested = "skill",
+): Verdict {
+  const root = raw as { results?: { results?: unknown; stats?: EvalStats | null } } | undefined;
   const rows = root?.results?.results;
 
   if (!Array.isArray(rows) || rows.length === 0) {
@@ -311,7 +333,7 @@ export function classifyResult(raw: unknown, expectedTrials?: number): Verdict {
   const trials: Array<Trial> = [];
 
   for (const [i, row] of rows.entries()) {
-    const verdict = classifyRow(row, stats);
+    const verdict = classifyRow(row, stats, tested);
 
     if ("error" in verdict) {
       return { error: rows.length === 1 ? verdict.error : `trial ${i + 1}: ${verdict.error}` };
@@ -323,17 +345,34 @@ export function classifyResult(raw: unknown, expectedTrials?: number): Verdict {
   return { trials };
 }
 
-function classifyRow(raw: unknown, stats: Stats | undefined): Trial | { error: string } {
-  const res = raw as
-    | {
-        error?: unknown;
-        score?: unknown;
-        success?: unknown;
-        failureReason?: unknown;
-        gradingResult?: { componentResults?: unknown } | null;
-      }
-    | null
-    | undefined;
+interface GradedRow {
+  error?: unknown;
+  score?: unknown;
+  success?: unknown;
+  failureReason?: unknown;
+  gradingResult?: { componentResults?: unknown } | null;
+}
+
+const componentsOf = (value: unknown): Array<Component | null> =>
+  Array.isArray(value) ? value : [];
+
+const checklistOf = (row: GradedRow): Component | null | undefined =>
+  componentsOf(row.gradingResult?.componentResults).find(
+    (c) => c?.metadata?.assertionSet?.type === "assert-set",
+  );
+
+function requiredName(item: Component | null): Array<string> {
+  const name = item?.assertion?.config?.required;
+
+  return typeof name === "string" ? [name] : [];
+}
+
+function classifyRow(
+  raw: unknown,
+  stats: EvalStats | undefined,
+  tested: Tested,
+): Trial | { error: string } {
+  const res = raw as GradedRow | null | undefined;
 
   if (res === undefined || res === null) {
     return { error: "promptfoo output carried no result" };
@@ -369,24 +408,22 @@ function classifyRow(raw: unknown, stats: Stats | undefined): Trial | { error: s
     return { error: "promptfoo result carried no usable score" };
   }
 
-  const components = Array.isArray(res.gradingResult?.componentResults)
-    ? (res.gradingResult.componentResults as Array<Component | null>)
-    : [];
+  const checklist = checklistOf(res);
 
-  const checklist = components.find((c) => c?.metadata?.assertionSet?.type === "assert-set");
-
-  const skillUsed = components.find(
+  const skillUsed = componentsOf(res.gradingResult?.componentResults).find(
     (c) => c?.assertion?.type === "skill-used" || c?.assertion?.metric === "skill-used",
   );
 
-  if (typeof checklist?.score !== "number" || typeof skillUsed?.score !== "number") {
-    return { error: "promptfoo result carried no checklist or skill-used verdict" };
+  if (
+    typeof checklist?.score !== "number" ||
+    (tested === "skill" && typeof skillUsed?.score !== "number")
+  ) {
+    const wanted = tested === "skill" ? "checklist or skill-used" : "checklist";
+
+    return { error: `promptfoo result carried no ${wanted} verdict` };
   }
 
-  const items = Array.isArray(checklist.componentResults)
-    ? (checklist.componentResults as Array<Component | null>)
-    : [];
-
+  const items = componentsOf(checklist.componentResults);
   const gradingError = items.find((c) => c?.metadata?.graderError === true);
 
   if (gradingError) {
@@ -395,23 +432,21 @@ function classifyRow(raw: unknown, stats: Stats | undefined): Trial | { error: s
     return { error: `grading failed${reason ? `: ${reason.slice(0, 300)}` : ""}` };
   }
 
-  const failedRequired = items.flatMap((c) => {
-    const name = c?.assertion?.config?.required;
-
-    return typeof name === "string" && !(Number(c?.score) >= PASS_THRESHOLD) ? [name] : [];
-  });
+  const failedRequired = items.flatMap((c) =>
+    Number(c?.score) >= PASS_THRESHOLD ? [] : requiredName(c),
+  );
 
   return {
     score: checklist.score,
     pass: res.success && failedRequired.length === 0,
-    skillUsed: skillUsed.score >= 1,
+    ...(tested === "skill" ? { skillUsed: Number(skillUsed?.score) >= 1 } : {}),
     ...(failedRequired.length > 0 ? { failedRequired } : {}),
   };
 }
 
 export const NOISY_SPREAD = 0.2;
 
-export interface TrialStats {
+export interface GradeStats {
   trials: number;
   pass: boolean;
   passes: number;
@@ -420,10 +455,15 @@ export interface TrialStats {
   score_min: number;
   score_spread: number;
   required_failed: Record<string, number>;
-  skill_used: number;
-  skill_used_rate: number;
   noisy: boolean;
 }
+
+export interface TrialStats extends GradeStats {
+  skill_used: number;
+  skill_used_rate: number;
+}
+
+type Stats = GradeStats & Partial<TrialStats>;
 
 const round4 = (n: number): number => Math.round(n * 10_000) / 10_000;
 
@@ -437,7 +477,7 @@ function countTrials(names: Array<Array<string>>): Record<string, number> {
   return Object.fromEntries(counts);
 }
 
-export function aggregateTrials(trials: Array<Trial>): TrialStats {
+export function aggregateGrades(trials: Array<Trial>): GradeStats {
   if (trials.length === 0) {
     throw new Error("cannot aggregate zero trials");
   }
@@ -446,7 +486,6 @@ export function aggregateTrials(trials: Array<Trial>): TrialStats {
   const passes = trials.filter((t) => t.pass).length;
   const min = Math.min(...scores);
   const spread = Math.max(...scores) - min;
-  const skillUsed = trials.filter((t) => t.skillUsed).length;
   const requiredFailed = countTrials(trials.map((t) => t.failedRequired ?? []));
 
   return {
@@ -458,13 +497,21 @@ export function aggregateTrials(trials: Array<Trial>): TrialStats {
     score_min: round4(min),
     score_spread: round4(spread),
     required_failed: requiredFailed,
-    skill_used: skillUsed,
-    skill_used_rate: round4(skillUsed / trials.length),
     noisy: (passes > 0 && passes < trials.length) || spread >= NOISY_SPREAD - 1e-9,
   };
 }
 
-export function formatStats(s: TrialStats): string {
+export function aggregateTrials(trials: Array<Trial>): TrialStats {
+  const skillUsed = trials.filter((t) => t.skillUsed).length;
+
+  return {
+    ...aggregateGrades(trials),
+    skill_used: skillUsed,
+    skill_used_rate: round4(skillUsed / trials.length),
+  };
+}
+
+export function formatStats(s: Stats): string {
   const line = `score=${s.score.toFixed(4)}`;
 
   const required = Object.entries(s.required_failed).map(
@@ -482,7 +529,7 @@ export function formatStats(s: TrialStats): string {
     `spread=${s.score_spread.toFixed(4)}`,
     `pass^${s.trials}=${s.pass ? "yes" : "no"}`,
     `passes=${s.passes}/${s.trials}`,
-    `skill-used=${s.skill_used}/${s.trials}`,
+    ...(s.skill_used === undefined ? [] : [`skill-used=${s.skill_used}/${s.trials}`]),
     ...required,
     ...(s.noisy ? ["NOISY"] : []),
   ].join(" ");
@@ -510,8 +557,13 @@ function gitHead(root: string): string {
   return sourceGit(root, ["rev-parse", "HEAD"]);
 }
 
-function cleanRevision(root: string): string | undefined {
-  const changes = sourceGit(root, ["status", "--porcelain", "--", "skills", "evals", "cli"]);
+const SOURCES: Record<Tested, Array<string>> = {
+  skill: ["skills", "evals", "cli"],
+  behavior: ["behaviors"],
+};
+
+function cleanRevision(root: string, tested: Tested): string | undefined {
+  const changes = sourceGit(root, ["status", "--porcelain", "--", ...SOURCES[tested]]);
 
   return changes === "" ? gitHead(root) : undefined;
 }
@@ -545,17 +597,23 @@ function runScenario(
   root: string,
   opencode: string,
 ): RunOutcome {
-  const revision = cleanRevision(root);
+  const place = locate(scenarioDir);
+  const tested = "topic" in place ? "behavior" : "skill";
+  const revision = cleanRevision(root, tested);
   const dirs = stateDirs(root);
   ensurePrivateDir(dirs.scratch);
 
-  const { skill, scenario } = locate(scenarioDir);
   const variant = variantFor(scenarioDir, opts);
   const name = runNameFor(scenarioDir, opts.agent, variant);
   fs.mkdirSync(dirs.results, { recursive: true });
   const resultPath = path.join(dirs.results, `${name}.json`);
 
-  const identity: Identity = { skill, scenario, variant, agent: opts.agent };
+  const identity = {
+    ...("topic" in place ? { topic: place.topic } : { skill: place.skill }),
+    scenario: place.scenario,
+    variant,
+    agent: opts.agent,
+  };
 
   fs.writeFileSync(attemptPath(resultPath), JSON.stringify(identity) + "\n");
   // SAFETY: never let a stale result masquerade as this run's outcome.
@@ -608,7 +666,8 @@ function runScenario(
   let verdict: Verdict;
 
   try {
-    verdict = classifyResult(JSON.parse(fs.readFileSync(resultPath, "utf8")), opts.trials ?? 1);
+    const raw: unknown = JSON.parse(fs.readFileSync(resultPath, "utf8"));
+    verdict = classifyResult(raw, opts.trials ?? 1, tested);
   } catch {
     verdict = { error: "promptfoo produced no parseable result file" };
   }
@@ -617,16 +676,17 @@ function runScenario(
     return { ...outcome, error: verdict.error };
   }
 
-  outcome.stats = aggregateTrials(verdict.trials);
+  outcome.stats =
+    tested === "skill" ? aggregateTrials(verdict.trials) : aggregateGrades(verdict.trials);
 
   fs.writeFileSync(
     metaPath(resultPath),
     JSON.stringify(
       {
         skills_tree_sha: sha,
-        clean_source: revision === sha && cleanRevision(root) === sha,
+        clean_source: revision === sha && cleanRevision(root, tested) === sha,
         ...identity,
-        skill_use: run.skill_use,
+        ...("skill_use" in run ? { skill_use: run.skill_use } : { context_sha: opts.context?.sha }),
         ...runConfigOf(opts),
         aggregate: outcome.stats,
         ran_at: new Date().toISOString(),
@@ -650,39 +710,44 @@ function readJson(file: string): unknown {
   }
 }
 
-export function liveScenarios(root: string): Set<string> | undefined {
+function hasSkillsTree(root: string): boolean {
   const cli = path.join(root, "cli");
 
-  const hasTree =
+  return (
     fs.existsSync(path.join(root, "skills")) ||
     (fs.existsSync(cli) &&
-      fs.readdirSync(cli).some((d) => fs.existsSync(path.join(cli, d, "skills"))));
-
-  if (!hasTree) {
-    return undefined;
-  }
-
-  return new Set(
-    discoverScenarios(root).map((dir) => {
-      const { skill, scenario } = locate(dir);
-
-      return `${skill}\0${scenario}`;
-    }),
+      fs.readdirSync(cli).some((d) => fs.existsSync(path.join(cli, d, "skills"))))
   );
 }
 
-function isLive(live: Set<string> | undefined, e: { skill: string; scenario: string }): boolean {
-  return live === undefined || live.has(`${e.skill}\0${e.scenario}`);
+type Place = { scenario: string } & ({ skill: string } | { topic: string });
+
+const placeKey = (e: Place): string => `${"topic" in e ? e.topic : e.skill}\0${e.scenario}`;
+
+export function liveScenarios(root: string, tested: Tested = "skill"): Set<string> | undefined {
+  const hasTree =
+    hasSkillsTree(root) || (tested === "behavior" && fs.existsSync(path.join(root, "behaviors")));
+
+  return hasTree
+    ? new Set(discoverScenarios(root, tested).map((dir) => placeKey(locate(dir))))
+    : undefined;
 }
 
-function discoverScenarios(root: string): Array<string> {
-  return scenarioDirs(root).filter((dir) =>
+function liveTest(root: string): (e: Place) => boolean {
+  const skills = liveScenarios(root);
+  const behaviors = liveScenarios(root, "behavior");
+
+  return (e) => ("topic" in e ? behaviors : skills)?.has(placeKey(e)) !== false;
+}
+
+function discoverScenarios(root: string, tested: Tested): Array<string> {
+  return (tested === "skill" ? scenarioDirs(root) : behaviorDirs(root)).filter((dir) =>
     ["task.md", "criteria.json"].every((file) => fs.existsSync(path.join(dir, file))),
   );
 }
 
 const RUN_FLAGS =
-  "--agent PROVIDER/MODEL[#VARIANT] --judge PROVIDER/MODEL[#VARIANT] [--config FILE] [--root DIR] [--trials K] [--control | --invocation named|auto]";
+  "--agent PROVIDER/MODEL[#VARIANT] --judge PROVIDER/MODEL[#VARIANT] [--config FILE] [--root DIR] [--trials K] [--control | --invocation named|auto | --context DIR|none]";
 
 function warnHostRun(): void {
   if (isIsolated()) {
@@ -694,7 +759,7 @@ function warnHostRun(): void {
   );
 }
 
-function skipOf(scenarioDir: string, variant: Variant): string | undefined {
+function skipOf(scenarioDir: string, variant: string): string | undefined {
   try {
     return skipReason(scenarioDir, variant);
   } catch {
@@ -750,6 +815,7 @@ function cmdSweep(argv: Array<string>): void {
   const all = flags.get("--all") === true;
   const resultsDir = stateDirs(root).results;
   const wanted = describeConfig(runConfigOf(opts));
+  const tested = opts.context === undefined ? "skill" : "behavior";
 
   let passed = 0,
     failed = 0,
@@ -757,7 +823,7 @@ function cmdSweep(argv: Array<string>): void {
     reused = 0,
     skipped = 0;
 
-  for (const dir of discoverScenarios(root)) {
+  for (const dir of discoverScenarios(root, tested)) {
     const variant = variantFor(dir, opts);
     const name = runNameFor(dir, opts.agent, variant);
     const skip = skipOf(dir, variant);
@@ -776,15 +842,17 @@ function cmdSweep(argv: Array<string>): void {
       const verdict: Verdict =
         meta === undefined
           ? { error: "no run metadata" }
-          : classifyResult(readJson(resultPath), meta.trials);
+          : classifyResult(readJson(resultPath), meta.trials, tested);
 
       const sameSource =
-        meta?.clean_source === true && meta.skills_tree_sha === cleanRevision(root);
+        meta?.clean_source === true &&
+        meta.skills_tree_sha === cleanRevision(root, tested) &&
+        ("topic" in meta ? meta.context_sha : undefined) === opts.context?.sha;
 
       const used = meta === undefined ? "" : describeConfig(meta);
 
       if ("trials" in verdict && sameSource && used === wanted) {
-        const stats = aggregateTrials(verdict.trials);
+        const stats = aggregateGrades(verdict.trials);
 
         if (stats.pass) {
           passed++;
@@ -832,24 +900,49 @@ const SKILL_USES: ReadonlyArray<unknown> = [
   "forbidden",
 ] satisfies Array<SkillUse>;
 
-interface Identity {
+interface SkillIdentity {
   skill: string;
   scenario: string;
   agent: string;
   variant: Variant;
 }
 
-interface Meta extends Identity, RunConfig {
-  skill_use: SkillUse;
+interface BehaviorIdentity {
+  topic: string;
+  scenario: string;
+  agent: string;
+  variant: string;
+}
+
+type Identity = SkillIdentity | BehaviorIdentity;
+
+interface Source {
   skills_tree_sha: string;
-  clean_source: boolean;
   opencode_version: string;
 }
 
-export interface ScorecardEntry extends Identity, TrialStats, RunConfig {
+interface SkillSource extends Source {
   skill_use: SkillUse;
-  skills_tree_sha: string;
-  opencode_version: string;
+}
+
+interface BehaviorSource extends Source {
+  context_sha: string;
+}
+
+type Meta = RunConfig & { clean_source: boolean } & (
+    | (SkillIdentity & SkillSource)
+    | (BehaviorIdentity & BehaviorSource)
+  );
+
+export interface ScorecardEntry
+  extends SkillIdentity, SkillSource, TrialStats, RunConfig, Measures {}
+
+export interface BehaviorEntry
+  extends BehaviorIdentity, BehaviorSource, GradeStats, RunConfig, Measures {
+  required: Array<string>;
+}
+
+interface Measures {
   latency_ms: number;
   steps: number;
   tool_calls: number;
@@ -860,8 +953,8 @@ export interface ScorecardEntry extends Identity, TrialStats, RunConfig {
   cost: number;
 }
 
-function isIdentity(value: unknown): value is Identity {
-  const v = value as Partial<Identity> | null | undefined;
+function isSkillIdentity(value: unknown): value is SkillIdentity {
+  const v = value as Partial<SkillIdentity> | null | undefined;
 
   return (
     typeof v?.skill === "string" &&
@@ -871,21 +964,35 @@ function isIdentity(value: unknown): value is Identity {
   );
 }
 
+function isBehaviorIdentity(value: unknown): value is BehaviorIdentity {
+  const v = value as Partial<BehaviorIdentity> | null | undefined;
+
+  return (
+    typeof v?.topic === "string" &&
+    typeof v.scenario === "string" &&
+    typeof v.agent === "string" &&
+    typeof v.variant === "string"
+  );
+}
+
+const isIdentity = (value: unknown): value is Identity =>
+  isSkillIdentity(value) || isBehaviorIdentity(value);
+
 function readMeta(file: string): Meta | undefined {
   const value = readJson(file);
-  const v = value as Partial<Meta> | null | undefined;
+  const v = value as Partial<RunConfig & SkillSource & BehaviorSource> | null | undefined;
 
-  return isIdentity(value) &&
-    typeof v?.judge === "string" &&
+  return typeof v?.judge === "string" &&
     typeof v.trials === "number" &&
     typeof v.isolated === "boolean" &&
-    SKILL_USES.includes(v.skill_use) &&
-    typeof v.skills_tree_sha === "string"
+    typeof v.skills_tree_sha === "string" &&
+    ((isSkillIdentity(value) && SKILL_USES.includes(v.skill_use)) ||
+      (isBehaviorIdentity(value) && typeof v.context_sha === "string"))
     ? (value as Meta)
     : undefined;
 }
 
-interface Row {
+interface Row extends GradedRow {
   latencyMs?: number;
   cost?: number;
   tokenUsage?: { assertions?: { total?: number } };
@@ -902,15 +1009,17 @@ interface Row {
 export function reduceResults(
   dir: string,
   allowMixed: boolean,
-  live?: Set<string>,
+  isLive: (e: Identity) => boolean = () => true,
 ): {
   treeSha: string;
   entries: Array<ScorecardEntry>;
+  behaviors: Array<BehaviorEntry>;
   skipped: Array<string>;
   skippedKeys: Set<string>;
   retired: Set<string>;
 } {
   const entries: Array<ScorecardEntry> = [];
+  const behaviors: Array<BehaviorEntry> = [];
   const skipped: Array<string> = [];
   const skippedKeys = new Set<string>();
   const retired = new Set<string>();
@@ -928,7 +1037,7 @@ export function reduceResults(
     const attempted = readJson(attemptPath(resultPath));
     const identity = meta ?? (isIdentity(attempted) ? attempted : undefined);
 
-    if (identity !== undefined && !isLive(live, identity)) {
+    if (identity !== undefined && !isLive(identity)) {
       retired.add(entryKey(identity));
       continue;
     }
@@ -939,7 +1048,7 @@ export function reduceResults(
       ? { error: "attempt did not complete with a graded result" }
       : meta === undefined
         ? { error: "no run metadata" }
-        : classifyResult(raw, meta.trials);
+        : classifyResult(raw, meta.trials, "topic" in meta ? "behavior" : "skill");
 
     if (meta === undefined || "error" in verdict) {
       console.error(`skipping ${f}: ${"error" in verdict ? verdict.error : "no run metadata"}`);
@@ -959,14 +1068,9 @@ export function reduceResults(
 
     const usage = (key: keyof Usage) => Math.round(mean((r) => r.response?.metadata?.usage?.[key]));
 
-    entries.push({
-      skill: meta.skill,
-      scenario: meta.scenario,
-      agent: meta.agent,
-      variant: meta.variant,
-      skill_use: meta.skill_use,
+    const run: RunConfig & Source & Measures = {
       skills_tree_sha: meta.skills_tree_sha,
-      ...aggregateTrials(verdict.trials),
+      trials: meta.trials,
       judge: meta.judge,
       isolated: meta.isolated,
       opencode_version: meta.opencode_version,
@@ -985,7 +1089,30 @@ export function reduceResults(
       },
       judge_tokens: Math.round(mean((r) => r.tokenUsage?.assertions?.total)),
       cost: mean((r) => r.cost),
-    });
+    };
+
+    if ("topic" in meta) {
+      const { topic, scenario, agent, variant, context_sha } = meta;
+
+      const required = rows.flatMap((row) =>
+        componentsOf(checklistOf(row)?.componentResults).flatMap(requiredName),
+      );
+
+      behaviors.push({
+        ...{ topic, scenario, agent, variant, context_sha },
+        ...aggregateGrades(verdict.trials),
+        required: [...new Set(required)],
+        ...run,
+      });
+    } else {
+      const { skill, scenario, agent, variant, skill_use } = meta;
+
+      entries.push({
+        ...{ skill, scenario, agent, variant, skill_use },
+        ...aggregateTrials(verdict.trials),
+        ...run,
+      });
+    }
   }
 
   const treeSha = treeShaOf(entries);
@@ -996,18 +1123,20 @@ export function reduceResults(
     );
   }
 
-  return { treeSha, entries, skipped, skippedKeys, retired };
+  return { treeSha, entries, behaviors, skipped, skippedKeys, retired };
 }
 
 function entryKey(e: Identity): string {
-  return [e.skill, e.scenario, e.agent, e.variant].join("\0");
+  const group = "topic" in e ? ["behaviors", e.topic] : [e.skill];
+
+  return [...group, e.scenario, e.agent, e.variant].join("\0");
 }
 
-export function mergeScorecard(
-  existing: Array<ScorecardEntry>,
-  fresh: Array<ScorecardEntry>,
-): { entries: Array<ScorecardEntry>; carried: number } {
-  const byKey = new Map<string, ScorecardEntry>();
+export function mergeScorecard<T extends Identity>(
+  existing: Array<T>,
+  fresh: Array<T>,
+): { entries: Array<T>; carried: number } {
+  const byKey = new Map<string, T>();
 
   for (const e of existing) {
     byKey.set(entryKey(e), e);
@@ -1030,13 +1159,13 @@ export function mergeScorecard(
   return { entries, carried };
 }
 
-export function treeShaOf(entries: Array<ScorecardEntry>): string {
+export function treeShaOf(entries: Array<Source>): string {
   const shas = new Set(entries.map((e) => e.skills_tree_sha));
 
   return shas.size === 1 ? [...shas][0] : shas.size === 0 ? "none" : "mixed";
 }
 
-function readExistingScorecard(out: string): Array<ScorecardEntry> {
+function readExistingScorecard(out: string): Array<ScorecardEntry | BehaviorEntry> {
   if (!fs.existsSync(out)) {
     return [];
   }
@@ -1049,19 +1178,37 @@ function readExistingScorecard(out: string): Array<ScorecardEntry> {
     throw new Error(`existing scorecard ${out} is not valid JSON; refusing to overwrite it`);
   }
 
-  const scenarios = (prev as { scenarios?: unknown } | undefined)?.scenarios;
+  const { scenarios, behaviors = [] } = (prev ?? {}) as Record<string, unknown>;
 
   if (!Array.isArray(scenarios)) {
     throw new Error(`existing scorecard ${out} has no scenarios array; refusing to overwrite it`);
   }
 
-  if (!scenarios.every((row) => isIdentity(row) && "required_failed" in row)) {
+  if (!Array.isArray(behaviors) || !behaviors.every(isBehaviorIdentity)) {
+    throw new Error(`existing scorecard ${out} has unreadable behaviors; refusing to overwrite it`);
+  }
+
+  if (!scenarios.every((row) => isSkillIdentity(row) && "required_failed" in row)) {
     throw new Error(
       `existing scorecard ${out} was written by an older version; move it away, then summarize again`,
     );
   }
 
-  return scenarios as Array<ScorecardEntry>;
+  return [...(scenarios as Array<ScorecardEntry>), ...(behaviors as Array<BehaviorEntry>)];
+}
+
+function assertOneRevision(behaviors: Array<BehaviorEntry>): void {
+  const rerun = "rerun stale ones or pass --allow-mixed";
+
+  if (treeShaOf(behaviors) === "mixed") {
+    throw new Error(`behavior results span multiple revisions of the root; ${rerun}`);
+  }
+
+  for (const { variant, context_sha } of behaviors) {
+    if (behaviors.some((e) => e.variant === variant && e.context_sha !== context_sha)) {
+      throw new Error(`results span multiple revisions of the context ${variant}; ${rerun}`);
+    }
+  }
 }
 
 function cmdSummarize(argv: Array<string>): void {
@@ -1078,22 +1225,24 @@ function cmdSummarize(argv: Array<string>): void {
     fail(`no results directory at ${dirs.results}; run some evals first`);
   }
 
-  const live = liveScenarios(root);
+  const isLive = liveTest(root);
+  const allowMixed = flags.get("--allow-mixed") === true;
 
   const {
     entries,
+    behaviors,
     skipped,
     skippedKeys,
     retired: retiredResults,
-  } = reduceResults(dirs.results, flags.get("--allow-mixed") === true, live);
+  } = reduceResults(dirs.results, allowMixed, isLive);
 
   fs.mkdirSync(dirs.scorecards, { recursive: true });
   const out = path.join(dirs.scorecards, `${new Date().toISOString().slice(0, 10)}.json`);
   const previous = readExistingScorecard(out);
-  const existing = previous.filter((e) => isLive(live, e));
+  const existing = previous.filter(isLive);
 
   for (const e of previous) {
-    if (!isLive(live, e)) {
+    if (!isLive(e)) {
       retiredResults.add(entryKey(e));
     }
   }
@@ -1106,9 +1255,11 @@ function cmdSummarize(argv: Array<string>): void {
     );
   }
 
-  const merged = mergeScorecard(existing, entries);
-  const treeSha = treeShaOf(merged.entries);
-  const allowMixed = flags.get("--allow-mixed") === true;
+  const fresh = [...entries, ...behaviors];
+  const merged = mergeScorecard(existing, fresh);
+  const skillRows = merged.entries.filter((e): e is ScorecardEntry => "skill" in e);
+  const behaviorRows = merged.entries.filter((e): e is BehaviorEntry => "topic" in e);
+  const treeSha = treeShaOf(skillRows);
 
   if (treeSha === "mixed" && !allowMixed) {
     throw new Error(
@@ -1116,12 +1267,18 @@ function cmdSummarize(argv: Array<string>): void {
     );
   }
 
-  assertUniformConfig(merged.entries, allowMixed);
+  if (!allowMixed) {
+    assertOneRevision(behaviorRows);
+  }
+
+  assertUniformConfig(skillRows, allowMixed);
+  assertUniformConfig(behaviorRows, allowMixed);
 
   const scorecard = {
     ran_at: new Date().toISOString(),
     skills_tree_sha: treeSha,
-    scenarios: merged.entries,
+    scenarios: skillRows,
+    behaviors: behaviorRows,
   };
 
   fs.writeFileSync(out, JSON.stringify(scorecard, null, 2) + "\n");
@@ -1130,24 +1287,31 @@ function cmdSummarize(argv: Array<string>): void {
     console.log(`dropped ${retired} row(s) for scenarios no longer in the tree`);
   }
 
-  const scenarios = merged.entries.filter((e) => e.variant !== "control");
+  const scenarios = skillRows.filter((e) => e.variant !== "control");
   console.log(
-    `${out}: ${scenarios.length} scenario(s), ${scenarios.filter((e) => e.pass).length} passing, ${merged.entries.length - scenarios.length} control(s), ${skipped.length} skipped file(s)`,
+    `${out}: ${scenarios.length} scenario(s), ${scenarios.filter((e) => e.pass).length} passing, ${skillRows.length - scenarios.length} control(s), ${skipped.length} skipped file(s)`,
   );
 
   if (existing.length > 0) {
     console.log(
-      `merged into today's scorecard: ${entries.length} from this run, ${merged.carried} carried over`,
+      `merged into today's scorecard: ${fresh.length} from this run, ${merged.carried} carried over`,
     );
   }
 
-  console.log(`\n${formatSkillTable(summarizeSkills(merged.entries))}`);
-
-  for (const e of merged.entries.filter((x) => x.noisy)) {
-    console.log(`NOISY ${e.skill}/${e.scenario} (${e.agent}, ${e.variant}) ${formatStats(e)}`);
+  if (skillRows.length > 0 || behaviorRows.length === 0) {
+    console.log(`\n${formatSkillTable(summarizeSkills(skillRows))}`);
   }
 
-  for (const s of summarizeSkills(merged.entries)) {
+  if (behaviorRows.length > 0) {
+    console.log(`\n${formatBehaviorTable(behaviorRows)}\n`);
+  }
+
+  for (const e of merged.entries.filter((x) => x.noisy)) {
+    const group = "topic" in e ? e.topic : e.skill;
+    console.log(`NOISY ${group}/${e.scenario} (${e.agent}, ${e.variant}) ${formatStats(e)}`);
+  }
+
+  for (const s of summarizeSkills(skillRows)) {
     for (const scenario of s.no_lift) {
       console.log(`NO LIFT ${s.skill}/${scenario} (${s.agent}): passes without the skill`);
     }
@@ -1217,15 +1381,19 @@ function summarizeSkill(rows: Array<ScorecardEntry>): SkillSummary {
   };
 }
 
-export function summarizeSkills(entries: Array<ScorecardEntry>): Array<SkillSummary> {
-  const groups = new Map<string, Array<ScorecardEntry>>();
+function groupBy<T>(entries: Array<T>, keyOf: (entry: T) => string): Array<Array<T>> {
+  const groups = new Map<string, Array<T>>();
 
   for (const e of entries) {
-    const key = `${e.skill}\0${e.agent}`;
+    const key = keyOf(e);
     groups.set(key, [...(groups.get(key) ?? []), e]);
   }
 
-  return [...groups.values()].map(summarizeSkill);
+  return [...groups.values()];
+}
+
+export function summarizeSkills(entries: Array<ScorecardEntry>): Array<SkillSummary> {
+  return groupBy(entries, (e) => `${e.skill}\0${e.agent}`).map(summarizeSkill);
 }
 
 const rate = (value: number | null | undefined): string => value?.toFixed(2) ?? "-";
@@ -1253,13 +1421,44 @@ export function formatSkillTable(rows: Array<SkillSummary>): string {
     ["", "noisy", (r) => String(r.noisy)],
   ];
 
-  const table = [
+  return formatTable([
     columns.map(([group]) => group),
     columns.map(([, name]) => name),
     ...rows.map((r) => columns.map(([, , cell]) => cell(r))),
-  ];
+  ]);
+}
 
-  const widths = columns.map((_, i) => Math.max(...table.map((line) => line[i].length)));
+export function formatBehaviorTable(entries: Array<BehaviorEntry>): string {
+  const contexts = [...new Set(entries.map((e) => e.variant))].sort(
+    (a, b) => Number(b === NO_CONTEXT) - Number(a === NO_CONTEXT) || (a < b ? -1 : 1),
+  );
+
+  const rows = groupBy(entries, (e) => [e.topic, e.scenario, e.agent].join("\0"));
+
+  return formatTable([
+    ["behavior", "agent", ...contexts],
+    ...rows.flatMap((row) => {
+      const [{ topic, scenario, agent }] = row;
+      const ran = contexts.map((name) => row.find((e) => e.variant === name));
+
+      return [
+        [`${topic}/${scenario}`, agent, ...ran.map((e) => rate(e?.score))],
+        ...[...new Set(row.flatMap((e) => e.required))].map((item) => [
+          "",
+          "",
+          ...ran.map((e) =>
+            e?.required.includes(item) === true
+              ? `${item}: ${e.required_failed[item] ?? 0} of ${e.trials}`
+              : "",
+          ),
+        ]),
+      ];
+    }),
+  ]);
+}
+
+function formatTable(table: Array<Array<string>>): string {
+  const widths = table[0].map((_, i) => Math.max(...table.map((line) => line[i].length)));
 
   return table
     .map((line) =>
@@ -1279,7 +1478,7 @@ function cmdLint(argv: Array<string>): void {
   }
 
   const root = positional.length === 1 ? path.resolve(positional[0]) : resolveRoot(flags);
-  const { errors, count } = lintSkills(root);
+  const { errors, count, behaviors } = lintSkills(root);
 
   if (errors.length > 0) {
     for (const e of errors) {
@@ -1290,7 +1489,8 @@ function cmdLint(argv: Array<string>): void {
     process.exit(1);
   }
 
-  console.log(`skill lint: ${count} package(s) clean`);
+  const scenarios = behaviors === 0 ? "" : `, ${behaviors} behavior scenario(s) clean`;
+  console.log(`skill lint: ${count} package(s) clean${scenarios}`);
 }
 
 function isMainModule(): boolean {
