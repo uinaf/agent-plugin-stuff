@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentIds, giveToAgent, isIsolated } from "./scenario.ts";
+import { agentIds, giveToAgent, kill, killIn, privateEnv, removeDir, tempDir } from "./sandbox.ts";
 
 export interface OpencodeOptions {
   role: "agent" | "judge";
@@ -55,39 +55,8 @@ const PERMISSIONS = {
   judge: [{ action: "*", resource: "*", effect: "deny" }],
 };
 
-const PASSED_ENV = [
-  "PATH",
-  "SHELL",
-  "USER",
-  "LOGNAME",
-  "TERM",
-  "TZ",
-  "LANG",
-  "LC_ALL",
-  "LC_CTYPE",
-  "HTTP_PROXY",
-  "HTTPS_PROXY",
-  "NO_PROXY",
-  "http_proxy",
-  "https_proxy",
-  "no_proxy",
-  "SSL_CERT_FILE",
-  "SSL_CERT_DIR",
-  "NODE_EXTRA_CA_CERTS",
-];
-
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function attempt(action: () => void): boolean {
-  try {
-    action();
-
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function loadProvider(file: string, model: string): ProviderConfig {
@@ -190,30 +159,6 @@ function writeHome(
   );
 }
 
-// SAFETY: an allowlist, so the operator's own tokens and OPENCODE_* settings never reach a trial.
-function privateEnv(
-  home: string,
-  tmp: string,
-  references: Record<string, string>,
-): Record<string, string> {
-  const passed = PASSED_ENV.flatMap((name) => {
-    const value = process.env[name];
-
-    return value === undefined ? [] : [[name, value] as const];
-  });
-
-  return {
-    ...references,
-    ...Object.fromEntries(passed),
-    HOME: home,
-    XDG_CONFIG_HOME: path.join(home, ".config"),
-    XDG_DATA_HOME: path.join(home, ".local", "share"),
-    XDG_CACHE_HOME: path.join(home, ".cache"),
-    XDG_STATE_HOME: path.join(home, ".local", "state"),
-    TMPDIR: tmp,
-  };
-}
-
 const runArgs = (model: string): Array<string> => [
   "run",
   "--standalone",
@@ -229,7 +174,7 @@ function probe(
   args: Array<string>,
   providers: ProviderConfig["providers"],
 ): { stdout: string; stderr: string } {
-  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "sc-"));
+  const dir = tempDir();
 
   try {
     writeHome(dir, providers, "judge");
@@ -237,7 +182,7 @@ function probe(
     const result = spawnSync("opencode", args, {
       cwd: dir,
       encoding: "utf8",
-      env: privateEnv(dir, dir, {}),
+      env: privateEnv(dir, dir),
       input: "x",
       killSignal: "SIGKILL",
       timeout: 60_000,
@@ -245,7 +190,7 @@ function probe(
 
     return { stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    removeDir(dir);
   }
 }
 
@@ -283,33 +228,6 @@ export function assertModel(flag: string, file: string, model: string): void {
   if (failure.error.type === "provider.no-route") {
     throw new Error(`${flag} ${model}: ${String(failure.error.message)} (${file})`);
   }
-}
-
-function processesIn(dirs: Array<string>, ids: { uid?: number; gid?: number }): Array<number> {
-  const [command, ...args] =
-    process.platform === "linux"
-      ? ["find", "/proc", "-maxdepth", "2", "-name", "cwd", "-printf", String.raw`p%h\nn%l\n`]
-      : ["/usr/sbin/lsof", "-a", "-d", "cwd", "-u", os.userInfo().username, "-Fpn"];
-
-  // SAFETY: root in a default container may not read another user's /proc entries, so the agent's own user looks.
-  const listed = spawnSync(command, args, { encoding: "utf8", ...ids });
-  const found: Array<number> = [];
-  let pid = 0;
-
-  for (const line of (listed.stdout ?? "").split("\n")) {
-    const value = line.slice(1);
-
-    if (line.startsWith("p")) {
-      pid = Number(path.basename(value));
-    } else if (
-      line.startsWith("n") &&
-      dirs.some((dir) => value === dir || value.startsWith(`${dir}${path.sep}`))
-    ) {
-      found.push(pid);
-    }
-  }
-
-  return found;
 }
 
 function chatText(prompt: string): string {
@@ -449,7 +367,7 @@ export default class OpencodeProvider {
 
     const base = isAgent ? dir : fs.mkdtempSync(path.join(dir, "call-"));
     // SAFETY: OpenCode tells the agent to work in $TMPDIR/opencode, so a shared one would expose the operator's files. It stays outside the run directory because longer paths break Unix sockets on macOS.
-    const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "sc-"));
+    const tmp = tempDir();
     const home = path.join(base, "home");
     const workdir = path.join(base, "workdir");
 
@@ -457,13 +375,13 @@ export default class OpencodeProvider {
       writeHome(home, provider.providers, role);
       fs.mkdirSync(workdir, { recursive: true });
 
-      if (isAgent && isIsolated()) {
+      if (isAgent) {
         giveToAgent(home);
         giveToAgent(tmp);
       }
 
       return await this.run({
-        env: privateEnv(home, tmp, provider.env),
+        env: { ...provider.env, ...privateEnv(home, tmp) },
         prompt: isAgent ? prompt : chatText(prompt),
         roots: isAgent ? [base, tmp] : [],
         secrets: provider.secrets,
@@ -472,9 +390,7 @@ export default class OpencodeProvider {
         workdir,
       });
     } finally {
-      for (const used of isAgent ? [tmp] : [tmp, base]) {
-        fs.rmSync(used, { recursive: true, force: true, maxRetries: 5 });
-      }
+      (isAgent ? [tmp] : [tmp, base]).forEach(removeDir);
     }
   }
 
@@ -498,7 +414,7 @@ export default class OpencodeProvider {
       secrets.reduce((clean, secret) => clean.replaceAll(secret, "[redacted]"), text);
 
     // SAFETY: the agent runs unprivileged so it cannot read the criteria; a failed switch fails the spawn.
-    const ids = this.config.role === "agent" && isIsolated() ? agentIds() : {};
+    const ids = this.config.role === "agent" ? agentIds() : {};
 
     return new Promise((resolve) => {
       const child = spawn("opencode", runArgs(this.config.model), {
@@ -514,25 +430,12 @@ export default class OpencodeProvider {
       let stderr = "";
       let stopped: string | undefined;
 
-      // SAFETY: a command the agent backgrounds leaves the process group and the parent chain; its working directory still names the trial.
       const killTree = (): void => {
-        const pid = child.pid;
-
-        if (pid !== undefined) {
-          attempt(() => process.kill(-pid, "SIGKILL"));
+        if (child.pid !== undefined) {
+          kill(-child.pid);
         }
 
-        for (let round = 0; roots.length > 0 && round < 5; round++) {
-          const found = processesIn(roots, ids);
-
-          if (found.length === 0) {
-            break;
-          }
-
-          for (const stray of found) {
-            attempt(() => process.kill(stray, "SIGKILL"));
-          }
-        }
+        killIn(roots, ids);
       };
 
       const stop = (reason: string): void => {

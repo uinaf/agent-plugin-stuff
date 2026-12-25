@@ -10,7 +10,6 @@ import { assertModel, opencodeVersion } from "./opencode-provider.ts";
 import type { Usage } from "./opencode-provider.ts";
 import {
   generateRun,
-  isIsolated,
   locate,
   resolvePackageDir,
   runNameFor,
@@ -18,6 +17,7 @@ import {
   variantFor,
 } from "./scenario.ts";
 import type { RunOptions, Variant } from "./scenario.ts";
+import { isIsolated } from "./sandbox.ts";
 
 const here = import.meta.dirname;
 const packageDir = path.resolve(here, "..");

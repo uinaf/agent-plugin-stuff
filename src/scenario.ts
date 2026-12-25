@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { OpencodeOptions } from "./opencode-provider.ts";
+import { giveToAgent, isIsolated } from "./sandbox.ts";
 import { SKIPPED_DIRS } from "./transform.ts";
 
 export const FILE_BLOCK = /^=+ FILE: (.+?) =+\n([\s\S]*?)\n=+ END FILE =+$/gm;
@@ -278,25 +279,6 @@ export function stripHiddenFlag(skillMd: string): string {
   return kept.join("\n");
 }
 
-export function isIsolated(): boolean {
-  return (
-    process.env.SKILLCHECK_ISOLATED === "1" &&
-    (fs.existsSync("/.dockerenv") || fs.existsSync("/run/.containerenv")) &&
-    process.getuid?.() === 0
-  );
-}
-
-export function agentIds(): { uid: number; gid: number } {
-  const uid = Number(process.env.SKILLCHECK_AGENT_UID);
-  const gid = Number(process.env.SKILLCHECK_AGENT_GID ?? process.env.SKILLCHECK_AGENT_UID);
-
-  if (!Number.isInteger(uid) || !Number.isInteger(gid) || uid <= 0 || gid <= 0) {
-    throw new Error("isolated run without SKILLCHECK_AGENT_UID: refusing to run the agent as root");
-  }
-
-  return { uid, gid };
-}
-
 const MARKDOWN_LINK = /\]\(\s*<([^>]+)>|\]\(\s*([^)\s]+)|^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)/gm;
 
 export function linkedSiblings(skillDir: string): Array<string> {
@@ -565,17 +547,6 @@ export function resolvePackageDir(pkg: string): string | undefined {
   return (require.resolve.paths(pkg) ?? [])
     .map((dir) => path.join(dir, pkg))
     .find((dir) => fs.existsSync(path.join(dir, "package.json")));
-}
-
-export function giveToAgent(target: string): void {
-  const { uid, gid } = agentIds();
-  fs.lchownSync(target, uid, gid);
-
-  if (fs.lstatSync(target).isDirectory()) {
-    for (const entry of fs.readdirSync(target)) {
-      giveToAgent(path.join(target, entry));
-    }
-  }
 }
 
 function handOverToAgent(runDir: string, trials: Array<TrialDir>): void {
