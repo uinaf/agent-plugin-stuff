@@ -85,6 +85,26 @@ test("agent: a private home holds the named provider and nothing of the operator
   assert.equal(fs.existsSync(env.TMPDIR), false, "the private temp dir is removed");
 });
 
+test("agent: its own opencode calls leave the trial's session database alone", async () => {
+  const body = `
+if (args[0] === "nested") {
+  console.log(JSON.stringify({ args, data: process.env.XDG_DATA_HOME, state: process.env.XDG_STATE_HOME, config: process.env.XDG_CONFIG_HOME }));
+  process.exit();
+}
+const { spawnSync } = require("node:child_process");
+const nested = spawnSync("opencode", ["nested", "two words"], { encoding: "utf8", input: "" });
+text(JSON.stringify({ nested: JSON.parse(nested.stdout), data: process.env.XDG_DATA_HOME, state: process.env.XDG_STATE_HOME, config: process.env.XDG_CONFIG_HOME }));
+finish();`;
+
+  const { error, output } = await call(body);
+  assert.equal(error, undefined);
+  const { nested, data, state, config } = JSON.parse(output ?? "");
+  assert.deepEqual(nested.args, ["nested", "two words"]);
+  assert.notEqual(nested.data, data);
+  assert.notEqual(nested.state, state);
+  assert.equal(nested.config, config, "it sees the same models and permissions");
+});
+
 test("judge: an empty directory, no tools, plain text, and nothing left behind", async () => {
   const chat = JSON.stringify([
     { role: "system", content: "You grade." },
