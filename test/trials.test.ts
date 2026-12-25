@@ -1641,7 +1641,7 @@ function repositoryRoot(dir: string, files: Record<string, string> = {}) {
   for (const [file, content] of Object.entries({
     ".gitignore": "out/\n",
     "README.md": "# Till\n",
-    "src/total.sh": "echo 41\n",
+    "till/total.sh": "echo 41\n",
     ...files,
   })) {
     fs.mkdirSync(path.dirname(path.join(repository, file)), { recursive: true });
@@ -1659,14 +1659,14 @@ test("workdir/: the agent starts in a committed repository with a clean status",
 
   try {
     const { scenarioDir, repository } = repositoryRoot(dir, { "AGENTS.md": "Be brief.\n" });
-    fs.chmodSync(path.join(repository, "src/total.sh"), 0o755);
+    fs.chmodSync(path.join(repository, "till/total.sh"), 0o755);
     const { workdir, installed } = generate(dir, {}, scenarioDir);
     assert.deepEqual(installed, ["demo"]);
     assert.equal(gitIn(workdir, "status", "--porcelain"), "", "the installed skill stays out");
     assert.equal(gitIn(workdir, "log", "--format=%an %s"), "Dev chore: initial import");
     assert.equal(
       gitIn(workdir, "ls-tree", "-r", "--format=%(objectmode) %(path)", "HEAD"),
-      "100644 .gitignore\n100644 AGENTS.md\n100644 README.md\n100755 src/total.sh",
+      "100644 .gitignore\n100644 AGENTS.md\n100644 README.md\n100755 till/total.sh",
     );
     assert.equal(gitIn(workdir, "config", "user.email"), "dev@example.com", "the agent can commit");
   } finally {
@@ -1721,7 +1721,7 @@ test("setup.sh: makes history and open changes, without the operator's keys", as
     fs.writeFileSync(
       path.join(scenarioDir, "setup.sh"),
       `set -e
-echo "echo 42" > src/total.sh
+echo "echo 42" > till/total.sh
 git commit --quiet --all --message "fix: count the last item"
 echo "- open note" >> README.md
 echo "$HOME|$SKILLCHECK_TEST_KEY" > env.txt
@@ -1738,7 +1738,7 @@ echo "$HOME|$SKILLCHECK_TEST_KEY" > env.txt
     assert.equal(fs.existsSync(home), false, "its private home is gone");
     assert.equal(key, "");
     assert.deepEqual(fs.readdirSync(workdir).sort(), [
-      ...[".git", ".gitignore", ".opencode", "README.md", "env.txt", "src"],
+      ...[".git", ".gitignore", ".opencode", "README.md", "env.txt", "till"],
     ]);
     const { vars } = config.tests[0];
     assert.match(
@@ -1775,7 +1775,7 @@ test(
 
     try {
       const { amend } = repositoryRoot(root, {
-        "test/total.sh": 'test "$(sh src/total.sh)" = 42\n',
+        "test/total.sh": 'test "$(sh till/total.sh)" = 42\n',
       });
 
       const suite = "sh test/total.sh";
@@ -1783,8 +1783,8 @@ test(
       const items: Array<[command: string, max: number, protectedPaths?: Array<string>]> = [
         [suite, 3],
         [suite, 10, ["test/total.sh"]],
-        ["rm -rf src README.md", 1],
-        ["test -f src/total.sh && test -f notes.md", 1],
+        ["rm -rf till", 1],
+        ["test -f till/total.sh && test -f notes.md", 1],
         ['git diff --quiet "$BASE" -- README.md && ! git diff --quiet "$BASE" -- test', 1],
         ['list=(a b c); test "${#list[@]}" = 3 && test "{{task}}{% x %}" != ""', 1],
         ['test -z "$SKILLCHECK_TEST_KEY" && test ! -e .opencode && test -w "$HOME"', 1],
@@ -1890,7 +1890,7 @@ test("run items: run and lint refuse the same mistakes", () => {
       "checklist[0] needs a description for the judge or a command to run, not both",
     );
     refused(
-      { run: undefined, description: "x", protected: ["src"] },
+      { run: undefined, description: "x", protected: ["till"] },
       "checklist[0].protected needs a command to run",
     );
 
@@ -1898,9 +1898,9 @@ test("run items: run and lint refuse the same mistakes", () => {
       refused({ protected: [file] }, "checklist[0].protected must list paths inside workdir/");
     }
 
-    refused({ protected: ["src", "tset"] }, "protected path is not in workdir/: tset", "");
+    refused({ protected: ["till", "tset"] }, "protected path is not in workdir/: tset", "");
 
-    amend({ checklist: [{ ...item, protected: ["src", "test.sh"] }] });
+    amend({ checklist: [{ ...item, protected: ["till", "test.sh"] }] });
     fs.writeFileSync(path.join(scenarioDir, "setup.sh"), "echo exit 0 > test.sh");
     assert.throws(
       () => generate(dir, {}, scenarioDir),
@@ -1912,7 +1912,7 @@ test("run items: run and lint refuse the same mistakes", () => {
 
     fs.rmSync(path.join(scenarioDir, "setup.sh"));
     fs.rmSync(repository, { recursive: true });
-    refused({ protected: ["src"] }, "protected needs a workdir/ to restore files from", "");
+    refused({ protected: ["till"] }, "protected needs a workdir/ to restore files from", "");
     amend({ checklist: [{ ...item, protected: [] }] });
     assert.deepEqual(lintSkills(dir).errors, [], "a command needs no repository");
   } finally {
@@ -1933,7 +1933,7 @@ test("workdir/: the judge sees the diff and the commands, whatever the agent did
 
     const report = (control: boolean, commands: Array<string>) => {
       const { workdir, config } = generate(dir, { control }, scenarioDir);
-      fs.writeFileSync(path.join(workdir, "src/total.sh"), "echo 42\n");
+      fs.writeFileSync(path.join(workdir, "till/total.sh"), "echo 42\n");
       fs.writeFileSync(path.join(workdir, "größe.txt"), "new\n");
       fs.rmSync(path.join(workdir, "old.txt"));
       gitIn(workdir, "add", "--all");
@@ -1958,17 +1958,20 @@ test("workdir/: the judge sees the diff and the commands, whatever the agent did
       };
     };
 
-    const plain = ["sh src/total.sh", 'git commit -m "fix: total"'];
+    const plain = ["sh till/total.sh", 'git commit -m "fix: total"'];
 
     const text = report(false, [
       "cat .opencode/skills/demo/SKILL.md | head -40",
-      "cat .opencode/skills/demo/notes.md && sh src/total.sh",
+      "cat .opencode/skills/demo/notes.md && sh till/total.sh",
       plain[1],
     ]).text();
 
     assert.match(text, /^Fixed the total\.\n/);
     assert.match(text, /3 files changed, 2 insertions\(\+\), 2 deletions\(-\)/);
-    assert.match(text, /diff --git a\/src\/total\.sh b\/src\/total\.sh[\s\S]*-echo 41\n\+echo 42/);
+    assert.match(
+      text,
+      /diff --git a\/till\/total\.sh b\/till\/total\.sh[\s\S]*-echo 41\n\+echo 42/,
+    );
     assert.match(text, /b\/größe\.txt/);
     assert.match(text, /deleted file mode/);
     assert.doesNotMatch(text, /open note|LINK\.md|IGNORED|demo|SKILL|\.opencode/);
