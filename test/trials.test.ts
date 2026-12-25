@@ -2197,14 +2197,14 @@ test("workdir/: the judge sees the diff and the commands, whatever the agent did
       Array.from({ length: 400 }, (_, i) => `echo ${i} ${"y".repeat(90)}`),
     ).text();
 
-    assert.match(many, /AGENT RAN ===\n\(\d+ earlier commands omitted\)\n[\s\S]*\$ echo 399 /);
+    assert.match(many, /AGENT RAN .*===\n\(\d+ earlier commands omitted\)\n[\s\S]*\$ echo 399 /);
 
     const broken = report(false, []);
     fs.rmSync(path.join(broken.workdir, ".git"), { recursive: true });
     fs.writeFileSync(path.join(broken.workdir, "a-big.txt"), "z\n".repeat(20_000));
     gitIn(broken.workdir, "init", "--quiet", "nested");
     const survived = broken.text();
-    assert.match(survived, /AGENT RAN ===\n\(none\)/);
+    assert.match(survived, /AGENT RAN .*===\n\(none\)/);
     assert.match(survived, /TRUNCATED: showing 16000 of \d+ chars[\s\S]*\+echo 42/);
     assert.match(survived, /=== NOT IN THE DIFF ===\n[\s\S]*nested/);
   } finally {

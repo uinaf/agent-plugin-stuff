@@ -68,7 +68,7 @@ function withoutSkills(command: string, skills: Array<string>, work: Array<strin
 }
 
 function commandList(calls: Array<ToolCall>, skills: Array<string>, work: Array<string>): string {
-  const lines = calls.flatMap(({ name, input }) => {
+  const lines = calls.flatMap(({ name, input, exit, is_error: failed }) => {
     const command = (input as { command?: unknown } | null | undefined)?.command;
 
     if (name !== "shell" || typeof command !== "string") {
@@ -78,7 +78,9 @@ function commandList(calls: Array<ToolCall>, skills: Array<string>, work: Array<
     const text = withoutSkills(command, skills, work);
     const cut = text.length > PER_COMMAND_CAP ? `${safeSlice(text, PER_COMMAND_CAP)} ...` : text;
 
-    return cut === "" ? [] : [`$ ${cut}`];
+    const outcome = exit ? `\n(exit ${exit})` : failed ? "\n(error)" : "";
+
+    return cut === "" ? [] : [`$ ${cut}${outcome}`];
   });
 
   let omitted = 0;
@@ -110,7 +112,7 @@ function repositoryReport(output: string, changes: Changes, calls: Array<ToolCal
 
   return [
     output,
-    `=== COMMANDS THE AGENT RAN ===\n${commandList(calls, changes.skills, work)}\n=== END COMMANDS ===`,
+    `=== COMMANDS THE AGENT RAN (a failed one is followed by its exit code) ===\n${commandList(calls, changes.skills, work)}\n=== END COMMANDS ===`,
     `=== GIT DIFF OF THE AGENT'S WORK ===\n${cappedTotal(files.join("").trim()) || "(no file changed)"}\n=== END GIT DIFF ===`,
     ...(changes.unread === "" ? [] : [`=== NOT IN THE DIFF ===\n${changes.unread}`]),
   ].join("\n\n");
