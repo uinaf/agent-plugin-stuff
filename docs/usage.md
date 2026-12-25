@@ -228,7 +228,8 @@ wat    gateway/claude-opus-5-6#medium  10/12   5         0.61     0.94   0.88  1
 | `redundant`    | How often `auto` loaded it on a [near miss](scenarios.md#trigger-scenarios). Near misses are not `compared` |
 
 - An existing scorecard for today merges on `(skill, scenario, agent, variant)`; this
-  run's entries win. A same-date file that cannot be parsed stops the write.
+  run's entries win. A same-date file that cannot be parsed, or that a version
+  before 5 wrote, stops the write.
 - Rows for scenarios no longer in the tree are dropped, unless the root has no
   skills tree.
 - Non-result files and ungraded transport errors are skipped with a warning. A

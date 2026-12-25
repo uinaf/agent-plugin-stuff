@@ -1065,6 +1065,37 @@ test("invocation: either kind of skill can be named in the prompt or left to be 
   }
 });
 
+test("summarize: refuses to merge into a scorecard from before version 5", () => {
+  const root = gitRoot();
+
+  try {
+    const { results, scorecards } = stateDirs(root);
+    fs.mkdirSync(results, { recursive: true });
+    fs.mkdirSync(scorecards, { recursive: true });
+    writeGraded(results, "demo--basic");
+    const card = path.join(scorecards, `${new Date().toISOString().slice(0, 10)}.json`);
+
+    const old = { skill: "demo", scenario: "basic", agent: "claude-opus-5-6", harness: "claude" };
+
+    for (const row of [old, { ...old, variant: "control" }]) {
+      const before = JSON.stringify({
+        scenarios: [{ ...row, trials: 3, noisy: true, score: 0.7 }],
+      });
+
+      fs.writeFileSync(card, before);
+
+      for (const args of [[], ["--allow-mixed"]]) {
+        const { rc, stderr } = runCli(["summarize", "--root", root, ...args]);
+        assert.equal(rc, 1);
+        assert.match(stderr, /was written by an older version; move it away/);
+        assert.equal(fs.readFileSync(card, "utf8"), before, "the history stays as it is");
+      }
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("summarize: drops carried and fresh rows for scenarios no longer in the tree", () => {
   const root = gitRoot();
 

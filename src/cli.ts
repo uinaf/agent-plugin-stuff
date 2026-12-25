@@ -1039,6 +1039,12 @@ function readExistingScorecard(out: string): Array<ScorecardEntry> {
     throw new Error(`existing scorecard ${out} has no scenarios array; refusing to overwrite it`);
   }
 
+  if (!scenarios.every((row) => isIdentity(row) && "required_failed" in row)) {
+    throw new Error(
+      `existing scorecard ${out} was written by an older version; move it away, then summarize again`,
+    );
+  }
+
   return scenarios as Array<ScorecardEntry>;
 }
 
