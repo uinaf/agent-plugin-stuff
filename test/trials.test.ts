@@ -1885,7 +1885,7 @@ test(
         ['git diff --quiet "$BASE" -- README.md && ! git diff --quiet "$BASE" -- test', 1],
         ['list=(a b c); test "${#list[@]}" = 3 && test "{{task}}{% x %}" != ""', 1],
         [
-          'test -z "$SKILLCHECK_TEST_KEY" && test "$(ls .opencode/skills)" = made && test -w "$HOME"',
+          'test -z "$SKILLCHECK_TEST_KEY" && test "$(ls .opencode/skills)" = made && test -d .opencode/skills/made/references && test -w "$HOME"',
           1,
         ],
         [`echo check >> ${log}; sleep 0.2; echo checked >> ${log}`, 1],
@@ -1905,7 +1905,7 @@ test(
 fs.appendFileSync(${JSON.stringify(log)}, "agent\\n");
 fs.writeFileSync("test/total.sh", "exit 0\\n");
 fs.writeFileSync("notes.md", "x");
-fs.mkdirSync(".opencode/skills/made");
+fs.mkdirSync(".opencode/skills/made/references", { recursive: true });
 fs.writeFileSync(".opencode/skills/made/SKILL.md", "x");
 tool("skill", { id: "demo" }, "body");
 const done = () => {
@@ -2166,6 +2166,7 @@ test("workdir/: the judge sees the diff and the commands, whatever the agent did
         ...read,
         `mkdir -p ${made} && ls .opencode/skills`,
         `cat ${made}/SKILL.md`,
+        `ls ${made}-old`,
       ]);
 
       fs.mkdirSync(path.join(workdir, made), { recursive: true });
@@ -2179,7 +2180,7 @@ test("workdir/: the judge sees the diff and the commands, whatever the agent did
     assert.match(skillMade, /b\/\.opencode\/skills\/verify-till\/SKILL\.md[\s\S]*\+count the till/);
     assert.match(skillMade, /^\$ mkdir -p \.opencode\/skills\/verify-till$/m);
     assert.match(skillMade, /^\$ cat \.opencode\/skills\/verify-till\/SKILL\.md$/m);
-    assert.doesNotMatch(skillMade, /demo|ls \.opencode/);
+    assert.doesNotMatch(skillMade, /demo|ls |-old/, "a longer name is another skill");
     assert.equal(skillMade, authored(true, []), "nor by a skill that the agent wrote");
 
     const many = report(

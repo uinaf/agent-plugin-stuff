@@ -8,34 +8,32 @@ export const SKIPPED_DIRS = new Set([".git", "node_modules", ".cache", ".npm", "
 export const INSTALL_ROOT = ".opencode";
 const INSTALLED = "installed.json";
 
-const filesIn = (workdir: string, dir: string): Array<string> =>
-  fs
-    .readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((e) => !e.isDirectory())
-    .map((e) => path.relative(workdir, path.join(e.parentPath, e.name)));
+const entriesIn = (workdir: string, dir: string): Array<{ name: string; isDir: boolean }> =>
+  fs.readdirSync(dir, { recursive: true, withFileTypes: true }).map((e) => ({
+    name: path.relative(workdir, path.join(e.parentPath, e.name)),
+    isDir: e.isDirectory(),
+  }));
 
 export function recordInstalled(workdir: string): Array<string> {
   const root = path.join(workdir, INSTALL_ROOT);
-  const files = fs.existsSync(root) ? filesIn(workdir, root) : [];
+  const entries = fs.existsSync(root) ? entriesIn(workdir, root) : [];
+  const names = [INSTALL_ROOT, ...entries.map(({ name }) => name)];
   const record = path.join(path.dirname(workdir), INSTALLED);
-  fs.writeFileSync(record, JSON.stringify(files), { mode: 0o600 });
+  fs.writeFileSync(record, JSON.stringify(names), { mode: 0o600 });
 
-  return files;
+  return entries.filter(({ isDir }) => !isDir).map(({ name }) => name);
 }
 
 // SAFETY: installed skills stay hidden from grading, so it sees the same files in every variant. Anything else in .opencode/ is the agent's work.
 export function installedOnly(workdir: string): (file: string) => boolean {
-  const root = path.join(workdir, INSTALL_ROOT);
   const record = path.join(path.dirname(workdir), INSTALLED);
-  const files: Array<string> = JSON.parse(fs.readFileSync(record, "utf8"));
-  const installed = new Set(files);
+  const names: Array<string> = JSON.parse(fs.readFileSync(record, "utf8"));
+  const installed = new Set(names);
 
   return (file) =>
-    (file === root || file.startsWith(root + path.sep)) &&
-    (fs.lstatSync(file).isDirectory()
-      ? filesIn(workdir, file)
-      : [path.relative(workdir, file)]
-    ).every((name) => installed.has(name));
+    installed.has(path.relative(workdir, file)) &&
+    (!fs.lstatSync(file).isDirectory() ||
+      entriesIn(workdir, file).every(({ name }) => installed.has(name)));
 }
 
 export function isIsolated(): boolean {

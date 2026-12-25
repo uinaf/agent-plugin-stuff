@@ -43,10 +43,19 @@ function capped(rel: string, text: string): string {
 
 const SKILL_FILES = /\.opencode\b|\bSKILL\.md\b/;
 
+function without(text: string, names: Array<string>, replacement: string): string {
+  if (names.length === 0) {
+    return text;
+  }
+
+  const any = names.map((name) => name.replaceAll(/[^\w-]/g, String.raw`\$&`)).join("|");
+
+  return text.replaceAll(new RegExp(`(?<![\\w-])(?:${any})(?![\\w-])`, "g"), replacement);
+}
+
 // SAFETY: a skill's name or path would tell the judge which variant it grades.
 function withoutSkills(command: string, skills: Array<string>, work: Array<string>): string {
-  const namesSkill = (text: string): boolean =>
-    SKILL_FILES.test(work.reduce((rest, file) => rest.replaceAll(file, ""), text));
+  const namesSkill = (text: string): boolean => SKILL_FILES.test(without(text, work, ""));
 
   const visible = namesSkill(command)
     ? command
@@ -55,13 +64,7 @@ function withoutSkills(command: string, skills: Array<string>, work: Array<strin
         .join("; ")
     : command;
 
-  if (skills.length === 0) {
-    return visible.trim();
-  }
-
-  const names = skills.map((name) => name.replaceAll(/[^\w-]/g, String.raw`\$&`)).join("|");
-
-  return visible.replaceAll(new RegExp(`(?<![\\w-])(?:${names})(?![\\w-])`, "g"), "[name]").trim();
+  return without(visible, skills, "[name]").trim();
 }
 
 function commandList(calls: Array<ToolCall>, skills: Array<string>, work: Array<string>): string {
