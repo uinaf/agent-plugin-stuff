@@ -1,6 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
-import { FILE_BLOCK, isHiddenSkill, parseCriteria } from "./scenario.ts";
+import {
+  FILE_BLOCK,
+  isHiddenSkill,
+  locate,
+  MISPLACED_EVALS,
+  parseCriteria,
+  scenarioDirs,
+} from "./scenario.ts";
 
 const ALLOWED_KEYS = new Set(["name", "description", "disable-model-invocation"]);
 
@@ -125,8 +132,14 @@ export function lintSkills(root: string): LintReport {
         continue;
       }
 
-      lintSkill(path.join(dir, entry.name), root, errors);
-      skills.push(path.join(dir, entry.name));
+      const skill = path.join(dir, entry.name);
+      const evals = path.join(skill, "evals");
+      lintSkill(skill, root, errors);
+      skills.push(skill);
+
+      if (fs.existsSync(evals)) {
+        errors.push(`${path.relative(root, evals)}: ${MISPLACED_EVALS}`);
+      }
     }
   }
 
@@ -138,47 +151,40 @@ export function lintSkills(root: string): LintReport {
 function lintEvals(skills: Array<string>, root: string, errors: Array<string>): void {
   const names = skills.map((dir) => path.basename(dir));
 
-  for (const dir of skills) {
-    const evals = path.join(dir, "evals");
+  for (const dir of scenarioDirs(root)) {
+    const { skill, skillDir } = locate(dir);
 
-    if (!fs.existsSync(evals)) {
+    if (!skills.includes(skillDir)) {
+      errors.push(`${path.relative(root, dir)}: no skill ${skill} beside this evals directory`);
       continue;
     }
 
-    const skillMd = path.join(dir, "SKILL.md");
+    const skillMd = path.join(skillDir, "SKILL.md");
     const hidden = fs.existsSync(skillMd) && isHiddenSkill(fs.readFileSync(skillMd, "utf8"));
+    const criteria = path.join(dir, "criteria.json");
 
-    for (const scenario of fs.readdirSync(evals, { withFileTypes: true })) {
-      if (!scenario.isDirectory()) {
-        continue;
+    if (fs.existsSync(criteria)) {
+      try {
+        parseCriteria(dir, hidden);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(`${path.relative(root, criteria)}: ${message}`);
       }
+    }
 
-      const scenarioDir = path.join(evals, scenario.name);
-      const criteria = path.join(scenarioDir, "criteria.json");
+    const file = path.join(dir, "task.md");
 
-      if (fs.existsSync(criteria)) {
-        try {
-          parseCriteria(scenarioDir, hidden);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          errors.push(`${path.relative(root, criteria)}: ${message}`);
-        }
-      }
+    if (!fs.existsSync(file)) {
+      continue;
+    }
 
-      const file = path.join(scenarioDir, "task.md");
+    const text = fs.readFileSync(file, "utf8").replace(FILE_BLOCK, "");
 
-      if (!fs.existsSync(file)) {
-        continue;
-      }
+    for (const name of names) {
+      const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
-      const text = fs.readFileSync(file, "utf8").replace(FILE_BLOCK, "");
-
-      for (const name of names) {
-        const escaped = name.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-
-        if (new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`, "i").test(text)) {
-          errors.push(`${path.relative(root, file)}: task names skill ${name}`);
-        }
+      if (new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`, "i").test(text)) {
+        errors.push(`${path.relative(root, file)}: task names skill ${name}`);
       }
     }
   }

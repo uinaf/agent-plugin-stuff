@@ -26,7 +26,7 @@ skillcheck lint                              # skills + eval scenarios only
 skillcheck summarize                         # per-scenario and per-skill scorecard
 
 # one scenario, graded end to end; sweep runs them all
-skillcheck run skills/wat/evals/basic --config provider.json \
+skillcheck run evals/wat/basic --config provider.json \
   --agent gateway/claude-opus-5-6#medium --judge gateway/claude-opus-5-6#medium
 ```
 
@@ -44,13 +44,13 @@ the current directory.
 <root>/mcp.json, .mcp.json, mcp_config.json          MCP server parity
 <root>/rules/<rule>.md                               plain Markdown + links
 <root>/skills/<skill>/SKILL.md                       linted
-<root>/skills/<skill>/evals/<scenario>/task.md       the problem + input files
-<root>/skills/<skill>/evals/<scenario>/criteria.json the weighted checklist
+<root>/evals/<skill>/<scenario>/task.md              the problem + input files
+<root>/evals/<skill>/<scenario>/criteria.json        the weighted checklist
 <root>/.agent-plugin-stuff/                          results, scorecards
 ```
 
-`cli/*/skills/<skill>/` is scanned too, for repos that keep a skill next to the
-CLI it documents.
+`cli/*/skills/` and `cli/*/evals/` are scanned too, for repos that keep a skill
+next to the CLI it documents.
 
 ## Docs
 

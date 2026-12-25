@@ -19,6 +19,8 @@ Checks each `<root>/skills/<skill>/`:
 - `disable-model-invocation`, when present, is the bare YAML boolean `true`
 - Relative links in the body resolve on disk; links in code spans and fenced
   blocks are skipped
+- No skill holds an `evals/` directory, and every directory under `evals/` is
+  named after a skill
 - No eval `task.md` names a skill from the root outside its inline input files
 - Every eval `criteria.json` meets the
   [criteria contract](scenarios.md#criteriajson)
@@ -31,7 +33,7 @@ findings.
 
 ```sh
 export SKILLCHECK_OPENCODE_CONFIG=provider.json
-skillcheck run skills/<skill>/evals/<scenario> \
+skillcheck run evals/<skill>/<scenario> \
   --agent gateway/claude-opus-5-6#medium --judge gateway/claude-opus-5-6#medium
 skillcheck run <scenario-dir> --agent ... --judge ... --trials 3
 ```
@@ -120,7 +122,7 @@ docker build -t skillcheck:<version> --build-arg SKILLCHECK_VERSION=<version> co
 docker run --rm --env-file <owner-only env file> \
   -v "$PWD:/srv/work:ro" -v "$PWD/.agent-plugin-stuff:/srv/work/.agent-plugin-stuff" \
   -v "$PWD/provider.json:/etc/skillcheck/opencode.json:ro" \
-  skillcheck:<version> run --root /srv/work skills/<skill>/evals/<scenario> \
+  skillcheck:<version> run --root /srv/work evals/<skill>/<scenario> \
   --agent <provider/model#variant> --judge <provider/model#variant> --trials 3
 ```
 
@@ -168,15 +170,15 @@ skillcheck sweep --agent ... --judge ...         # scenarios without completed r
 skillcheck sweep --agent ... --judge ... --all   # rerun everything
 ```
 
-Runs every scenario under `<root>/skills/*/evals/*` and
-`<root>/cli/*/skills/*/evals/*` sequentially. Exit 2 if anything errored, 1 if
+Runs every scenario under `<root>/evals/*/*` and `<root>/cli/*/evals/*/*`
+sequentially. Exit 2 if anything errored, 1 if
 anything failed, else 0. Reused grades count toward the totals and exit code.
 Use `--all` to replace them.
 
 - A scenario is skipped only when its completed result used the same agent,
   judge, trial count and isolation.
-  Reuse also requires the same Git commit and clean `skills/` and `cli/`
-  trees.
+  Reuse also requires the same Git commit and clean `skills/`,
+  `evals/` and `cli/` trees.
 - `EVALS_CONCURRENCY` (default 4) parallelizes the trials of one scenario. To
   spread scenarios, start several `skillcheck run` processes.
 - A gateway transport drop surfaces as an ERROR, not a graded FAIL. Rerun

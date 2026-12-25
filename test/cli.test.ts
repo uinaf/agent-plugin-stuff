@@ -89,15 +89,25 @@ test("toolVersion: reads the installed package version", () => {
 });
 
 test("runNameFor: readable, safe in a file name, and tied to the whole identity", () => {
-  const dir = "/repo/skills/demo/evals/basic";
+  const dir = "/repo/evals/demo/basic";
   const model = "ollama-cloud/deepseek-v4.1-flash:1214#high";
   assert.match(
     runNameFor(dir, model, "auto"),
     /^demo--basic--ollama-cloud-deepseek-v4\.1-flash-1214-high--auto--[0-9a-f]{12}$/,
   );
-  assert.throws(() => runNameFor("/repo/not-a-scenario", model, "auto"), /not a scenario dir/);
 
-  const long = runNameFor(`/repo/skills/demo/evals/${"é-".repeat(80)}`, model, "auto");
+  for (const wrong of [
+    "/repo/not-a-scenario",
+    "/repo/evals/demo",
+    "/repo/skills/demo/evals/basic",
+  ]) {
+    assert.throws(
+      () => runNameFor(wrong, model, "auto"),
+      /want <root>\/evals\/<skill>\/<scenario>/,
+    );
+  }
+
+  const long = runNameFor(`/repo/evals/demo/${"é-".repeat(80)}`, model, "auto");
   assert.ok(Buffer.byteLength(`${long}.json.attempt`) <= 255);
 });
 
@@ -124,7 +134,7 @@ test("run names are unique across separators, agents and variants", () => {
       for (const agent of agents) {
         for (const variant of ["control", "named", "auto"] as const) {
           const id = JSON.stringify([skill, scenario, agent, variant]);
-          const name = runNameFor(`/repo/skills/${skill}/evals/${scenario}`, agent, variant);
+          const name = runNameFor(`/repo/evals/${skill}/${scenario}`, agent, variant);
           assert.match(name, /^[A-Za-z0-9._-]+$/);
           assert.equal(names.get(name), undefined, `${id} collides with ${names.get(name)}`);
           names.set(name, id);
@@ -214,7 +224,7 @@ test("reduceResults: the identity comes from the sidecar, whatever the file is c
 
   try {
     const scenario = "50%--done".repeat(20);
-    const name = runNameFor(`/repo/skills/demo/evals/${scenario}`, AGENT, "named");
+    const name = runNameFor(`/repo/evals/demo/${scenario}`, AGENT, "named");
     writeResult(dir, name, 0.9, true, { skill: "demo", scenario, variant: "named" });
     const [e] = reduceResults(dir, false).entries;
     assert.deepEqual([e.skill, e.scenario, e.agent, e.variant], ["demo", scenario, AGENT, "named"]);
@@ -585,12 +595,10 @@ for (const mode of [
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-run-"));
 
     try {
-      fs.cpSync(path.join(fixtures, "clean", "skills"), path.join(root, "skills"), {
-        recursive: true,
-      });
+      fs.cpSync(path.join(fixtures, "clean"), root, { recursive: true });
       fs.renameSync(
-        path.join(root, "skills", "demo", "evals", "basic"),
-        path.join(root, "skills", "demo", "evals", "basic.attempt"),
+        path.join(root, "evals", "demo", "basic"),
+        path.join(root, "evals", "demo", "basic.attempt"),
       );
       execFileSync("git", ["init", "--quiet", root]);
       execFileSync(
@@ -615,7 +623,7 @@ for (const mode of [
       fs.mkdirSync(dirs.scorecards, { recursive: true });
       const original = JSON.stringify({ scenarios: [entry("demo", "basic.attempt", 0.9)] });
       const paths = seedScorecards(dirs.scorecards, original);
-      const scenario = path.join(root, "skills", "demo", "evals", "basic.attempt");
+      const scenario = path.join(root, "evals", "demo", "basic.attempt");
       const name = runNameFor(scenario, AGENT, "auto");
       const resultPath = path.join(dirs.results, `${name}.json`);
       const meta = path.join(dirs.results, `${name}.meta.json`);
@@ -801,7 +809,7 @@ test("generateRun: agent and judge run on OpenCode, and only the agent gets the 
     const src = path.join(here, "..", "src");
 
     const { configPath, name, ...identity } = generateRun(
-      path.join(fixtures, "clean", "skills", "demo", "evals", "basic"),
+      path.join(fixtures, "clean", "evals", "demo", "basic"),
       { agent: AGENT, judge: JUDGE, config: "/operator/provider.json" },
       {
         scratchDir: path.join(dir, "scratch"),
@@ -845,7 +853,6 @@ test("generateRun: agent and judge run on OpenCode, and only the agent gets the 
     );
     const skill = path.join(workdir, ".opencode", "skills", "demo");
     assert.ok(fs.existsSync(path.join(skill, "SKILL.md")));
-    assert.equal(fs.existsSync(path.join(skill, "evals")), false);
 
     const manifest = JSON.parse(
       fs.readFileSync(path.join(runDir, "trial-1", "manifest.json"), "utf8"),
@@ -891,17 +898,19 @@ test("lint: broken fixture tree fails with each finding named", () => {
   assert.match(r.stderr, /frontmatter name "mismatched" != directory wrongname/);
   assert.match(r.stderr, /disable-model-invocation must be the literal boolean true/);
   assert.match(r.stderr, /link target does not exist: does-not-exist\.md/);
-  assert.match(r.stderr, /^skills\/wrongname\/evals\/leak\/task\.md: task names skill wrongname$/m);
+  assert.match(r.stderr, /^evals\/wrongname\/leak\/task\.md: task names skill wrongname$/m);
+  assert.match(r.stderr, /^evals\/wrongname\/\.dotted\/task\.md: task names skill wrongname$/m);
   assert.match(
     r.stderr,
-    /^skills\/wrongname\/evals\/\.dotted\/task\.md: task names skill wrongname$/m,
+    /^skills\/wrongname\/evals: scenarios live in evals\/<skill>\/<scenario>\/, not in the skill$/m,
   );
-  assert.match(r.stderr, /skill lint: 6 error\(s\) across 1 package\(s\)/);
+  assert.match(r.stderr, /^evals\/renamed\/orphan: no skill renamed beside this evals directory$/m);
+  assert.match(r.stderr, /skill lint: 8 error\(s\) across 1 package\(s\)/);
   const findings = r.stderr.trim().split("\n").slice(0, -1);
-  assert.equal(findings.length, 6);
+  assert.equal(findings.length, 8);
 
   for (const line of findings) {
-    assert.match(line, /^skills\/wrongname\/\S+: \S/);
+    assert.match(line, /^(?:skills|evals)\/\S+: \S/);
   }
 });
 
@@ -910,7 +919,7 @@ test("lint: a criteria.json that run would reject is a finding on that file", ()
 
   try {
     fs.cpSync(path.join(fixtures, "clean"), dir, { recursive: true });
-    const evals = path.join(dir, "skills", "demo", "evals");
+    const evals = path.join(dir, "evals", "demo");
     const good = fs.readFileSync(path.join(evals, "basic", "criteria.json"), "utf8");
     const base = JSON.parse(good);
     const item = { name: "outcome-first", description: "Opens with the outcome.", max_score: 2 };
@@ -949,7 +958,7 @@ test("lint: a criteria.json that run would reject is a finding on that file", ()
     );
 
     for (const [name, [, message]] of Object.entries(cases)) {
-      const prefix = `skills/demo/evals/${name}/criteria.json: `;
+      const prefix = `evals/demo/${name}/criteria.json: `;
       const line = lines.find((l) => l.startsWith(prefix));
       assert.ok(line?.startsWith(prefix + message), `${name}: ${line}`);
     }

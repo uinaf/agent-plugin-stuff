@@ -8,6 +8,7 @@ import {
   aggregateTrials,
   classifyResult,
   formatStats,
+  liveScenarios,
   parseArgs,
   reduceResults,
   runConfigOf,
@@ -20,6 +21,7 @@ import {
   generateRun,
   linkedSiblings,
   loadScenario,
+  locate,
   materialize,
   runNameFor,
 } from "../src/scenario.ts";
@@ -28,7 +30,7 @@ import { AGENT, fakeOpencode, JUDGE, KEY, providerConfig } from "./opencode.ts";
 
 const here = import.meta.dirname;
 const cli = path.join(here, "..", "src", "cli.ts");
-const scenario = path.join(here, "fixtures", "clean", "skills", "demo", "evals", "basic");
+const scenario = path.join(here, "fixtures", "clean", "evals", "demo", "basic");
 
 function tmp(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), `skillcheck-${prefix}-`));
@@ -403,7 +405,7 @@ test(
       const run = (verdict: string) =>
         runCli(
           [
-            ...["run", path.join(root, "skills/demo/evals/basic"), "--root", root],
+            ...["run", path.join(root, "evals/demo/basic"), "--root", root],
             ...["--agent", AGENT, "--judge", `${JUDGE}#low`, "--trials", "2"],
           ],
           {
@@ -484,17 +486,15 @@ if (model.startsWith("mock/judge-model")) {
 
 function gitRoot(secondScenario = false): string {
   const root = tmp("summary-config");
-  fs.cpSync(path.join(here, "fixtures", "clean", "skills"), path.join(root, "skills"), {
-    recursive: true,
-  });
+  fs.cpSync(path.join(here, "fixtures", "clean"), root, { recursive: true });
 
   if (secondScenario) {
-    const evals = path.join(root, "skills/demo/evals");
+    const evals = path.join(root, "evals/demo");
     fs.cpSync(path.join(evals, "basic"), path.join(evals, "second"), { recursive: true });
   }
 
   execFileSync("git", ["init", "--quiet", root]);
-  execFileSync("git", ["add", "skills"], { cwd: root });
+  execFileSync("git", ["add", "skills", "evals"], { cwd: root });
   execFileSync(
     "git",
     [
@@ -549,7 +549,7 @@ test("summarize: refuses to mix judge or trials within one agent, not across age
   const root = gitRoot();
 
   try {
-    const evals = path.join(root, "skills", "demo", "evals");
+    const evals = path.join(root, "evals", "demo");
 
     for (const name of ["one", "two", "three"]) {
       fs.cpSync(path.join(evals, "basic"), path.join(evals, name), { recursive: true });
@@ -674,7 +674,7 @@ test("sweep: resuming an interrupted sweep retains a completed failure", () => {
     const first = sweep();
     assert.equal(first.signal, "SIGKILL", first.stderr);
     assert.match(first.stdout, /FAIL {2}demo--basic/);
-    const second = runNameFor(path.join(root, "skills/demo/evals/second"), AGENT, "auto");
+    const second = runNameFor(path.join(root, "evals/demo/second"), AGENT, "auto");
     const attempt = path.join(stateDirs(root).results, `${second}.json.attempt`);
     assert.ok(fs.existsSync(attempt));
     fs.rmSync(path.join(root, "interrupt"));
@@ -738,6 +738,12 @@ test("sweep: skips a result from the same configuration and reruns a changed one
     assert.equal(revised.status, 0, revised.stderr);
     assert.match(revised.stdout, /PASS {2}demo--basic/);
     assert.match(sweep().stdout, /SKIP {2}demo--basic/);
+
+    const task = path.join(root, "evals/demo/basic/task.md");
+    fs.appendFileSync(task, "\nKeep it short.\n");
+    assert.match(sweep().stdout, /RERUN demo--basic\S* .*source changed/, "an edited scenario");
+    execFileSync("git", ["restore", "evals/demo/basic/task.md"], { cwd: root });
+    assert.match(sweep().stdout, /PASS {2}demo--basic/);
 
     const other = { "--agent": "mock/agent-model#low" };
     const sideBySide = sweep(other);
@@ -858,7 +864,7 @@ test("classifyResult: optional skill use passes but still reports the skill as u
 
 function demoRoot(dir: string, hidden = false) {
   const skillDir = path.join(dir, "skills", "demo");
-  fs.cpSync(path.join(here, "fixtures", "clean", "skills", "demo"), skillDir, { recursive: true });
+  fs.cpSync(path.join(here, "fixtures", "clean"), dir, { recursive: true });
 
   if (hidden) {
     const md = path.join(skillDir, "SKILL.md");
@@ -866,7 +872,7 @@ function demoRoot(dir: string, hidden = false) {
     fs.writeFileSync(md, text.replace("---\n", "---\ndisable-model-invocation: true\n"));
   }
 
-  const scenarioDir = path.join(skillDir, "evals", "basic");
+  const scenarioDir = path.join(dir, "evals", "demo", "basic");
   const criteriaPath = path.join(scenarioDir, "criteria.json");
   const criteria = JSON.parse(fs.readFileSync(criteriaPath, "utf8"));
 
@@ -1106,7 +1112,7 @@ test("summarize: deleting the last scenario drops its rows too", () => {
     const { results } = stateDirs(root);
     fs.mkdirSync(results, { recursive: true });
     writeGraded(results, "demo--basic");
-    fs.rmSync(path.join(root, "skills", "demo", "evals"), { recursive: true });
+    fs.rmSync(path.join(root, "evals"), { recursive: true });
     const r = runCli(["summarize", "--root", root]);
     assert.equal(r.rc, 0, r.stderr);
     assert.match(r.stdout, /0 scenario\(s\)/);
@@ -1159,7 +1165,7 @@ test("summarize: a retired row counts once, and a stray JSON file still warns", 
   }
 });
 
-test("materialize: linked sibling skills are installed transitively, without evals", () => {
+test("materialize: linked sibling skills are installed transitively", () => {
   const dir = tmp("siblings");
 
   try {
@@ -1170,9 +1176,7 @@ test("materialize: linked sibling skills are installed transitively, without eva
       fs.writeFileSync(path.join(skills, rel), text);
     };
 
-    fs.cpSync(path.join(here, "fixtures", "clean", "skills", "demo"), path.join(skills, "demo"), {
-      recursive: true,
-    });
+    fs.cpSync(path.join(here, "fixtures", "clean"), dir, { recursive: true });
     fs.appendFileSync(
       path.join(skills, "demo", "SKILL.md"),
       "\nHand off to [b]( ../b/SKILL.md#when ).\n",
@@ -1182,7 +1186,6 @@ test("materialize: linked sibling skills are installed transitively, without eva
       "---\nname: b\ndescription: b\n---\nStyle: [c](references/x.md), [e][e].\n\n[e]: ../e/SKILL.md\n",
     );
     write("b/references/x.md", "See [c](../../c/SKILL.md) and [web](https://example.com).\n");
-    write("b/evals/s/criteria.json", "{}");
     write(
       "c/SKILL.md",
       "---\nname: c\ndescription: c\n---\nBack to [demo](../demo/SKILL.md), [f](<../f/SKILL.md>), [out](../out/SKILL.md).\n",
@@ -1197,12 +1200,11 @@ test("materialize: linked sibling skills are installed transitively, without eva
     fs.symlinkSync(path.join(dir, "elsewhere"), path.join(skills, "out"));
     write("unlinked/SKILL.md", "---\nname: unlinked\ndescription: u\n---\n");
 
-    const scenarioDir = path.join(skills, "demo", "evals", "basic");
+    const scenarioDir = path.join(dir, "evals", "demo", "basic");
 
     const { installed, workdir } = generate(dir, {}, scenarioDir);
     assert.deepEqual(installed, ["b", "c", "demo", "e", "f"]);
     const sibling = path.join(workdir, ".opencode", "skills", "b");
-    assert.equal(fs.existsSync(path.join(sibling, "evals")), false);
     assert.ok(fs.existsSync(path.join(sibling, "references", "x.md")));
     assert.deepEqual(generate(dir, { control: true }, scenarioDir).installed, []);
   } finally {
@@ -1314,7 +1316,6 @@ test("install: alternatives sit beside the skill, and forbidden use fails when i
     };
 
     write("near/SKILL.md", "---\nname: near\ndescription: n\n---\nSee [x](../x/SKILL.md).\n");
-    write("near/evals/s/criteria.json", "{}");
     write("x/SKILL.md", "---\nname: x\ndescription: x\n---\n");
     write("hidden/SKILL.md", "---\nname: hidden\ndisable-model-invocation: true\n---\n");
     fs.symlinkSync(path.join(skills, "demo"), path.join(skills, "alias"));
@@ -1331,10 +1332,6 @@ test("install: alternatives sit beside the skill, and forbidden use fails when i
 
     const listed = run({ install: ["near"], skill_use: "forbidden" });
     assert.deepEqual(listed.installed, ["demo", "near", "x"], "an alternative brings its links");
-    assert.equal(
-      fs.existsSync(path.join(listed.workdir, ".opencode", "skills", "near", "evals")),
-      false,
-    );
     assert.deepEqual(listed.config.tests[0].assert[1].config, {
       skill: "demo",
       required: false,
@@ -1439,6 +1436,44 @@ test("classifyResult: a failed judge call errors the trial instead of scoring it
   });
 });
 
+test("materialize: refuses a skill that still holds evals", () => {
+  const dir = tmp("misplaced-evals");
+
+  try {
+    const { skillDir, scenarioDir } = demoRoot(dir);
+    fs.cpSync(scenarioDir, path.join(skillDir, "evals", "basic"), { recursive: true });
+    assert.throws(
+      () => generate(dir, {}, scenarioDir),
+      /scenarios live in evals\/<skill>\/<scenario>/,
+    );
+    assert.deepEqual(generate(dir, { control: true }, scenarioDir).installed, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("discovery: scenarios sit beside the skills of the root and of each cli package", () => {
+  const dir = tmp("discovery");
+
+  try {
+    fs.cpSync(path.join(here, "fixtures", "clean"), dir, { recursive: true });
+    fs.cpSync(path.join(here, "fixtures", "clean"), path.join(dir, "cli", "tool"), {
+      recursive: true,
+    });
+    fs.renameSync(
+      path.join(dir, "cli/tool/evals/demo/basic"),
+      path.join(dir, "cli/tool/evals/demo/tool"),
+    );
+    fs.mkdirSync(path.join(dir, "evals", "demo", "incomplete"));
+    fs.cpSync(scenario, path.join(dir, "skills", "demo", "evals", "old"), { recursive: true });
+    assert.deepEqual(liveScenarios(dir), new Set(["demo\0basic", "demo\0tool"]));
+    const packaged = locate(path.join(dir, "cli", "tool", "evals", "demo", "tool"));
+    assert.equal(packaged.skillDir, path.join(dir, "cli", "tool", "skills", "demo"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 for (const target of ["eval-file", "eval-directory", "skill-file"] as const) {
   test(`materialize: refuses a symlink to ${target}`, () => {
     const dir = tmp("skill-symlink");
@@ -1453,7 +1488,12 @@ for (const target of ["eval-file", "eval-directory", "skill-file"] as const) {
         fs.symlinkSync(path.join(dir, "source.md"), skillFile);
       } else {
         link = path.join(skillDir, "reference");
-        fs.symlinkSync(target === "eval-file" ? "evals/basic/criteria.json" : "evals", link);
+        fs.symlinkSync(
+          target === "eval-file"
+            ? path.join(scenarioDir, "criteria.json")
+            : path.join(dir, "evals"),
+          link,
+        );
       }
 
       const before = fs.readFileSync(skillFile, "utf8");

@@ -53,19 +53,33 @@ export interface RunPaths {
   skillEvidencePath: string;
 }
 
-export function loadScenario(scenarioDir: string): Scenario {
-  const match = scenarioDir.match(/skills\/([^/]+)\/evals\/([^/]+)$/);
+export function locate(scenarioDir: string): Pick<Scenario, "skill" | "scenario" | "skillDir"> {
+  const m = path.resolve(scenarioDir).match(/^(.*)\/evals\/([^/]+)\/([^/]+)$/);
 
-  if (!match) {
-    throw new Error(
-      `not a scenario dir (want .../skills/<skill>/evals/<scenario>): ${scenarioDir}`,
-    );
+  if (!m) {
+    throw new Error(`not a scenario dir (want <root>/evals/<skill>/<scenario>): ${scenarioDir}`);
   }
 
-  const [, skill, scenario] = match;
+  return { skill: m[2], scenario: m[3], skillDir: path.join(m[1], "skills", m[2]) };
+}
 
+const subdirs = (dir: string): Array<string> =>
+  fs.existsSync(dir)
+    ? fs
+        .readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => path.join(dir, e.name))
+    : [];
+
+export function scenarioDirs(root: string): Array<string> {
+  return [root, ...subdirs(path.join(root, "cli"))]
+    .flatMap((base) => subdirs(path.join(base, "evals")).flatMap(subdirs))
+    .sort();
+}
+
+export function loadScenario(scenarioDir: string): Scenario {
+  const { skill, scenario, skillDir } = locate(scenarioDir);
   const taskMd = fs.readFileSync(path.join(scenarioDir, "task.md"), "utf8");
-  const skillDir = path.resolve(scenarioDir, "../..");
   const hidden = isHiddenSkill(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"));
   let parsed: { criteria: Criteria; alternatives: Array<string> };
 
@@ -149,7 +163,7 @@ export function parseCriteria(
     throw new Error("a hidden skill is always invoked, so it has no routing to test");
   }
 
-  const alternatives = resolveInstall(path.resolve(scenarioDir, "../.."), criteria.install);
+  const alternatives = resolveInstall(locate(scenarioDir).skillDir, criteria.install);
 
   return { criteria, alternatives };
 }
@@ -209,25 +223,18 @@ export function variantFor(scenarioDir: string, opts: Pick<RunOptions, "control"
     return "control";
   }
 
-  const skillMd = path.resolve(scenarioDir, "../..", "SKILL.md");
+  const skillMd = path.join(locate(scenarioDir).skillDir, "SKILL.md");
 
   return isHiddenSkill(fs.readFileSync(skillMd, "utf8")) ? "named" : "auto";
 }
 
 export function runNameFor(scenarioDir: string, agent: string, variant: Variant): string {
-  const m = path.resolve(scenarioDir).match(/skills\/([^/]+)\/evals\/([^/]+)$/);
+  const { skill, scenario } = locate(scenarioDir);
+  const identity = [skill, scenario, agent, variant];
 
-  if (!m) {
-    throw new Error(
-      `not a scenario dir (want .../skills/<skill>/evals/<scenario>): ${scenarioDir}`,
-    );
-  }
+  const readable = identity.map((part) => part.replaceAll(/[^A-Za-z0-9._-]+/g, "-")).join("--");
 
-  const readable = [m[1], m[2], agent, variant]
-    .map((part) => part.replaceAll(/[^A-Za-z0-9._-]+/g, "-"))
-    .join("--");
-
-  return `${readable.slice(0, 200)}--${digest(JSON.stringify([m[1], m[2], agent, variant]))}`;
+  return `${readable.slice(0, 200)}--${digest(JSON.stringify(identity))}`;
 }
 
 function frontmatterRange(text: string): [number, number] | null {
@@ -347,9 +354,7 @@ function skillMarkdown(dir: string): Array<string> {
       const p = path.join(d, e.name);
 
       if (e.isDirectory()) {
-        if (!(d === dir && e.name === "evals")) {
-          walk(p);
-        }
+        walk(p);
       } else if (e.isFile() && e.name.endsWith(".md")) {
         out.push(p);
       }
@@ -369,6 +374,8 @@ const RESERVED = new Set([
   "opencode.json",
   "opencode.jsonc",
 ]);
+
+export const MISPLACED_EVALS = "scenarios live in evals/<skill>/<scenario>/, not in the skill";
 
 const SKILL_ROOT = path.join(".opencode", "skills");
 
@@ -428,11 +435,12 @@ export function materialize(
     fs.cpSync(from, path.join(workdir, SKILL_ROOT, name), {
       recursive: true,
       filter: (src) => {
+        // SAFETY: the agent must not find grading criteria beside the skill.
         if (src === path.join(from, "evals")) {
-          return false;
+          throw new Error(`${src}: ${MISPLACED_EVALS}`);
         }
 
-        // SAFETY: cpSync preserves links, which would bypass the eval exclusion and write through to the source.
+        // SAFETY: cpSync preserves links, which could reach the criteria and write through to the source.
         if (fs.lstatSync(src).isSymbolicLink()) {
           throw new Error(`skill contains a symbolic link: ${src}`);
         }

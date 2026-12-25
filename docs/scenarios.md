@@ -4,9 +4,15 @@ A scenario is two files in a fixed location; a directory missing either is not
 discovered:
 
 ```text
-<root>/skills/<skill>/evals/<scenario>/task.md
-<root>/skills/<skill>/evals/<scenario>/criteria.json
+<root>/evals/<skill>/<scenario>/task.md
+<root>/evals/<skill>/<scenario>/criteria.json
 ```
+
+`<root>/cli/<tool>/evals/` holds the scenarios for `<root>/cli/<tool>/skills/`.
+Keep scenarios out of the skill itself: when a skill loads, OpenCode lists files
+from its folder, so scenarios there would cost every user context and show the
+agent its grading criteria. `run` and `lint` refuse a skill with an `evals/`
+directory.
 
 The path is the identity: skill and scenario name the run, the result file, and
 the scorecard entry, together with the agent and the variant.
@@ -112,10 +118,10 @@ invoked. Controls get the original task without the pointer.
 ## The workdir
 
 Each trial runs in a fresh directory under the system temp dir, outside the
-root, so the agent cannot reach the skill's source, its evals, or the
+root, so the agent cannot reach the skill's source, the scenarios, or the
 repository's agent guidance.
 
-- The skill is installed in `.opencode/skills/`, without its `evals/` directory.
+- The skill is installed in `.opencode/skills/`.
 - A symbolic link inside an installed skill is rejected.
 - Sibling skills the skill links to, followed transitively, are installed
   beside it, so links such as `../other/SKILL.md` resolve. A control run

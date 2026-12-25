@@ -8,7 +8,15 @@ import path from "node:path";
 import { lintSkills } from "./lint.ts";
 import { assertModel, opencodeVersion } from "./opencode-provider.ts";
 import type { Usage } from "./opencode-provider.ts";
-import { generateRun, isIsolated, resolvePackageDir, runNameFor, variantFor } from "./scenario.ts";
+import {
+  generateRun,
+  isIsolated,
+  locate,
+  resolvePackageDir,
+  runNameFor,
+  scenarioDirs,
+  variantFor,
+} from "./scenario.ts";
 import type { RunOptions, Variant } from "./scenario.ts";
 
 const here = import.meta.dirname;
@@ -77,7 +85,7 @@ export function resolveRoot(flags: Map<string, string | true>): string {
   return path.resolve((flags.get("--root") as string | undefined) ?? process.cwd());
 }
 
-// SAFETY: scratch workdirs live outside the repo; inside it an agent under test could read the skill's evals.
+// SAFETY: scratch workdirs live outside the repo; inside it an agent under test could read the scenario's criteria.
 export function stateDirs(
   root: string,
   uid: number | undefined = process.getuid?.(),
@@ -444,7 +452,7 @@ function gitHead(root: string): string {
 }
 
 function cleanRevision(root: string): string | undefined {
-  const changes = sourceGit(root, ["status", "--porcelain", "--", "skills", "cli"]);
+  const changes = sourceGit(root, ["status", "--porcelain", "--", "skills", "evals", "cli"]);
 
   return changes === "" ? gitHead(root) : undefined;
 }
@@ -586,9 +594,9 @@ export function liveScenarios(root: string): Set<string> | undefined {
 
   return new Set(
     discoverScenarios(root).map((dir) => {
-      const parts = dir.split(path.sep);
+      const { skill, scenario } = locate(dir);
 
-      return `${parts.at(-3)}\0${parts.at(-1)}`;
+      return `${skill}\0${scenario}`;
     }),
   );
 }
@@ -598,46 +606,9 @@ function isLive(live: Set<string> | undefined, e: { skill: string; scenario: str
 }
 
 function discoverScenarios(root: string): Array<string> {
-  const roots = [path.join(root, "skills")];
-  const cliDir = path.join(root, "cli");
-
-  if (fs.existsSync(cliDir)) {
-    for (const e of fs.readdirSync(cliDir, { withFileTypes: true })) {
-      if (e.isDirectory()) {
-        roots.push(path.join(cliDir, e.name, "skills"));
-      }
-    }
-  }
-
-  const found: Array<string> = [];
-
-  for (const dir of roots) {
-    if (!fs.existsSync(dir)) {
-      continue;
-    }
-
-    for (const skill of fs.readdirSync(dir, { withFileTypes: true })) {
-      const evalsDir = path.join(dir, skill.name, "evals");
-
-      if (!skill.isDirectory() || !fs.existsSync(evalsDir)) {
-        continue;
-      }
-
-      for (const sc of fs.readdirSync(evalsDir, { withFileTypes: true })) {
-        const scenarioDir = path.join(evalsDir, sc.name);
-
-        if (
-          sc.isDirectory() &&
-          fs.existsSync(path.join(scenarioDir, "task.md")) &&
-          fs.existsSync(path.join(scenarioDir, "criteria.json"))
-        ) {
-          found.push(scenarioDir);
-        }
-      }
-    }
-  }
-
-  return found.sort();
+  return scenarioDirs(root).filter((dir) =>
+    ["task.md", "criteria.json"].every((file) => fs.existsSync(path.join(dir, file))),
+  );
 }
 
 const RUN_FLAGS =

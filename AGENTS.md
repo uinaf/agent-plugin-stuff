@@ -19,7 +19,7 @@ map.
   private `HOME` that holds only the operator's provider config. Results are
   filed by model reference.
 - Scratch workdirs stay in the system temp dir, outside the root, so the agent
-  cannot read the skill's source, its evals, or the repo's agent guidance.
+  cannot read the skill's source, the scenarios, or the repo's agent guidance.
 - `test/fixtures/` is lint input, and one tree is deliberately broken. Keep
   Vitest, Oxlint, and Oxfmt off it; formatting it would change what lint is
   asserted to reject.
