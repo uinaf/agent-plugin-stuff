@@ -161,8 +161,10 @@ same answer every time:
   [starting repository](#workdir).
 - `$REPLY` is a file with the agent's final message.
 - `$CALLS` is a JSON Lines file with one tool call per line, in the order they
-  finished: `{"tool":"shell","input":{"command":"gh pr view 7"},"status":"completed"}`.
-  A failed call has the status `error`. Calls of a subagent are missing.
+  finished: `{"tool":"shell","input":{"command":"gh pr view 7"},"status":"completed","exit":0}`.
+  A shell command that failed is still `completed`, with a nonzero `exit`. The
+  status `error` means that the call itself failed, and it can lack an `exit`.
+  Calls of a subagent are missing.
 - To debug a command, run it in the finished workdir: it stays in the scratch
   directory until the next run of the scenario, next to `reply.txt` and
   `calls.jsonl`.

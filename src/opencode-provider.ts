@@ -30,6 +30,7 @@ export interface ToolCall {
   name: string;
   input: unknown;
   output?: string;
+  exit?: number;
   is_error: boolean;
 }
 
@@ -315,6 +316,12 @@ function chatText(prompt: string): string {
     : prompt;
 }
 
+function exitCode(metadata: unknown): number | undefined {
+  const result = record(metadata) && record(metadata.metadata) ? metadata.metadata : {};
+
+  return typeof result.exit === "number" ? result.exit : undefined;
+}
+
 function string(value: unknown, name: string): string {
   if (typeof value !== "string") {
     throw new Error(`${name} is not a string`);
@@ -377,10 +384,12 @@ class Transcript {
     } else if (type === "tool_use") {
       const state = record(part.state) ? part.state : {};
       const status = string(state.status, "tool status");
+      const exit = exitCode(state.metadata);
       this.toolCalls.push({
         name: string(part.tool, "tool name"),
         input: state.input,
         ...(typeof state.output === "string" ? { output: state.output } : {}),
+        ...(exit === undefined ? {} : { exit }),
         is_error: status !== "completed",
       });
     } else if (type === "step_finish") {

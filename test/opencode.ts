@@ -43,7 +43,7 @@ const prompt = fs.readFileSync(0, "utf8");
 const config = JSON.parse(fs.readFileSync(path.join(process.env.XDG_CONFIG_HOME, "opencode", "opencode.json"), "utf8"));
 const emit = (event) => process.stdout.write(JSON.stringify(event) + "\\n");
 const text = (value, messageID = "m1") => emit({ type: "text", part: { messageID, text: value } });
-const tool = (name, input, output, status = "completed") => emit({ type: "tool_use", part: { tool: name, state: { status, input, output } } });
+const tool = (name, input, output, status = "completed", exit) => emit({ type: "tool_use", part: { tool: name, state: { status, input, output, metadata: { metadata: { exit } } } } });
 const finish = (reason = "stop", tokens = {}, cost = 0) => emit({ type: "step_finish", part: { reason, tokens, cost } });
 if (Object.values(config.providers)[0].settings.baseURL === "http://[") {
   emit({ type: "error", error: model.endsWith("#nope")

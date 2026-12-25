@@ -212,6 +212,7 @@ test("a run reports its answer, tool calls, cost and context use", async () => {
     text("I will read the skill.", "m1");
     tool("skill", { id: "demo" }, "body");
     tool("shell", { command: "false" }, "denied", "error");
+    tool("shell", { command: "npm test" }, "1 failed", "completed", 1);
     finish("tool-calls", { input: 100, output: 10, reasoning: 5, cache: { read: 0, write: 900 } }, 0.25);
     text("Rewrote ", "m2");
     text("the note.", "m2");
@@ -227,6 +228,13 @@ test("a run reports its answer, tool calls, cost and context use", async () => {
       toolCalls: [
         { name: "skill", input: { id: "demo" }, output: "body", is_error: false },
         { name: "shell", input: { command: "false" }, output: "denied", is_error: true },
+        {
+          name: "shell",
+          input: { command: "npm test" },
+          output: "1 failed",
+          exit: 1,
+          is_error: false,
+        },
       ],
       skills: ["demo"],
       usage: {
@@ -263,7 +271,7 @@ text(execSync("gh pr view; opencode run").toString() + JSON.stringify(config.ins
 
 test("the reply and the calls are kept for checks, out of the agent's reach", async () => {
   await call(
-    `tool("shell", { command: "echo " + process.env.SKILLCHECK_TEST_KEY }, "x");
+    `tool("shell", { command: "echo " + process.env.SKILLCHECK_TEST_KEY }, "x", "completed", 3);
 tool("read", { path: "nope" }, undefined, "error");
 text("Done, ${String.raw`\n`}twice.");finish();`,
   );
@@ -273,7 +281,7 @@ text("Done, ${String.raw`\n`}twice.");finish();`,
   assert.equal(reply, "Done, \ntwice.");
   assert.equal(
     calls,
-    `{"tool":"shell","input":{"command":"echo [redacted]"},"status":"completed"}
+    `{"tool":"shell","input":{"command":"echo [redacted]"},"status":"completed","exit":3}
 {"tool":"read","input":{"path":"nope"},"status":"error"}
 `,
   );

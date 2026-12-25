@@ -7,8 +7,8 @@ const CALLS = "calls.jsonl";
 
 // SAFETY: owner-only and outside the workdir, so no agent can read what another trial did or rewrite its own record.
 export function saveTurn(trialDir: string, reply: string, calls: Array<ToolCall>): void {
-  const lines = calls.map(({ name, input, is_error: failed }) =>
-    JSON.stringify({ tool: name, input, status: failed ? "error" : "completed" }),
+  const lines = calls.map(({ name, input, exit, is_error: failed }) =>
+    JSON.stringify({ tool: name, input, status: failed ? "error" : "completed", exit }),
   );
 
   for (const [file, text] of [

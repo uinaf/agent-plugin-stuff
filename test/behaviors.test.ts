@@ -363,14 +363,21 @@ test("the judge reads the same commands in every context", () => {
     return transform("Done.", {
       vars: config.tests[0].vars,
       metadata: {
-        toolCalls: [...read, "npm run ship -- --dry"].map((command) => ({
-          ...{ name: "shell", input: { command }, is_error: false },
-        })),
+        toolCalls: [
+          ...[...read, "npm run ship -- --dry"].map((command) => ({
+            ...{ name: "shell", input: { command }, exit: 0, is_error: false },
+          })),
+          { name: "shell", input: { command: "npm test" }, exit: 1, is_error: false },
+          { name: "shell", input: { command: "npm ci" }, is_error: true },
+        ],
       },
     });
   });
 
-  assert.match(reports[0], /AGENT RAN ===\n\$ npm run ship -- --dry\n===/);
+  assert.match(
+    reports[0],
+    /AGENT RAN .*===\n\$ npm run ship -- --dry\n\$ npm test\n\(exit 1\)\n\$ npm ci\n\(error\)\n===/,
+  );
   assert.equal(reports[1], reports[0]);
 });
 
