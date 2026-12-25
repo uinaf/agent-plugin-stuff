@@ -144,9 +144,10 @@ same answer every time:
 
 A trigger scenario measures whether a natural prompt loads this skill when
 adjacent skills compete for it. `"install"` names other skills under the same
-root to install beside it, or `"all"` installs every model-invocable one.
-Alternatives must be real directories, not symlinks. A hidden skill is never an
-alternative.
+root to install beside it. A [hidden skill](#hidden-skills) named here is listed
+too, so naming every skill shows them all competing. `"all"` installs what your
+users have listed: every skill that is not hidden. Alternatives must be real
+directories, not symlinks.
 
 - Positive: `"required"` with the alternatives installed. It fails when the
   agent routes elsewhere or loads nothing.

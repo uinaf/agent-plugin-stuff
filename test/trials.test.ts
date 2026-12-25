@@ -1401,7 +1401,7 @@ test("install: alternatives sit beside the skill, and forbidden use fails when i
     assert.deepEqual(
       run({ install: "all" }).installed,
       ["demo", "near", "x"],
-      "hidden is never offered",
+      "all is what users have listed",
     );
     assert.deepEqual(
       run({ install: ["near"], skill_use: "forbidden" }, { control: true }).config.tests[0]
@@ -1409,7 +1409,15 @@ test("install: alternatives sit beside the skill, and forbidden use fails when i
       undefined,
     );
 
-    for (const bad of [["hidden"], ["demo"], ["alias"], ["mdlink"], ["missing"], ["../near"], []]) {
+    const competing = run({ install: ["hidden", "near"] });
+    assert.deepEqual(competing.installed, ["demo", "hidden", "near", "x"]);
+    assert.doesNotMatch(
+      fs.readFileSync(path.join(competing.workdir, ".opencode/skills/hidden/SKILL.md"), "utf8"),
+      /disable-model-invocation/,
+      "a hidden skill that install names is listed",
+    );
+
+    for (const bad of [["demo"], ["alias"], ["mdlink"], ["missing"], ["../near"], []]) {
       assert.throws(() => run({ install: bad }), /install/, JSON.stringify(bad));
     }
 

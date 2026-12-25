@@ -214,7 +214,7 @@ function resolveInstall(skillDir: string, install: Criteria["install"]): Array<s
   const self = path.basename(skillDir);
 
   // SAFETY: alternatives must be real directories; a symlink could alias the skill under test or escape the root.
-  const invocable = (name: string): boolean => {
+  const isOther = (name: string): boolean => {
     const dir = path.join(skillsRoot, name);
     const md = path.join(dir, "SKILL.md");
 
@@ -222,13 +222,15 @@ function resolveInstall(skillDir: string, install: Criteria["install"]): Array<s
       name !== self &&
       !name.startsWith(".") &&
       fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() === true &&
-      fs.lstatSync(md, { throwIfNoEntry: false })?.isFile() === true &&
-      !isHiddenSkill(fs.readFileSync(md, "utf8"))
+      fs.lstatSync(md, { throwIfNoEntry: false })?.isFile() === true
     );
   };
 
   if (install === "all") {
-    const all = fs.readdirSync(skillsRoot).filter(invocable).sort();
+    const all = fs
+      .readdirSync(skillsRoot)
+      .filter((name) => isOther(name) && !isHiddenAt(path.join(skillsRoot, name)))
+      .sort();
 
     if (all.length === 0) {
       throw new Error(`install "all" finds no other model-invocable skill`);
@@ -242,10 +244,8 @@ function resolveInstall(skillDir: string, install: Criteria["install"]): Array<s
   }
 
   for (const name of install) {
-    if (typeof name !== "string" || name.includes("/") || !invocable(name)) {
-      throw new Error(
-        `install names ${JSON.stringify(name)}, not another model-invocable skill under the root`,
-      );
+    if (typeof name !== "string" || name.includes("/") || !isOther(name)) {
+      throw new Error(`install names ${JSON.stringify(name)}, not another skill under the root`);
     }
   }
 
@@ -267,9 +267,7 @@ export function variantFor(
     return opts.invocation;
   }
 
-  const skillMd = path.join(locate(scenarioDir).skillDir, "SKILL.md");
-
-  return isHiddenSkill(fs.readFileSync(skillMd, "utf8")) ? "named" : "auto";
+  return isHiddenAt(locate(scenarioDir).skillDir) ? "named" : "auto";
 }
 
 export function skipReason(scenarioDir: string, variant: Variant): string | undefined {
@@ -300,6 +298,9 @@ function frontmatterRange(text: string): [number, number] | null {
 
   return close === -1 ? null : [1, close];
 }
+
+const isHiddenAt = (skillDir: string): boolean =>
+  isHiddenSkill(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"));
 
 export function isHiddenSkill(skillMd: string): boolean {
   const range = frontmatterRange(skillMd);
@@ -561,8 +562,8 @@ export function materialize(
     });
   }
 
-  if (variant === "auto") {
-    const skillMd = path.join(workdir, SKILL_ROOT, s.skill, "SKILL.md");
+  for (const listed of variant === "auto" ? [s.skill, ...s.alternatives] : []) {
+    const skillMd = path.join(workdir, SKILL_ROOT, listed, "SKILL.md");
     const text = fs.readFileSync(skillMd, "utf8");
     const stripped = stripHiddenFlag(text);
 

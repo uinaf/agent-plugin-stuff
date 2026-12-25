@@ -949,7 +949,7 @@ test("lint: a criteria.json that run would reject is a finding on that file", ()
       "no-max-score": [without("max_score"), "checklist[1].max_score must be a positive number"],
       "unknown-install": [
         JSON.stringify({ ...base, install: ["nope"] }),
-        'install names "nope", not another model-invocable skill under the root',
+        'install names "nope", not another skill under the root',
       ],
     };
 
