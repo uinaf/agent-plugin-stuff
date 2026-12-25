@@ -26,6 +26,7 @@ import {
   runNameFor,
 } from "../src/scenario.ts";
 import type { RunOptions, Variant } from "../src/scenario.ts";
+import { lintSkills } from "../src/lint.ts";
 import { AGENT, fakeOpencode, JUDGE, KEY, providerConfig } from "./opencode.ts";
 
 const here = import.meta.dirname;
@@ -1542,3 +1543,81 @@ for (const target of ["eval-file", "eval-directory", "skill-file"] as const) {
     }
   });
 }
+
+function repositoryRoot(dir: string, files: Record<string, string> = {}) {
+  const demo = demoRoot(dir);
+  const repository = path.join(demo.scenarioDir, "workdir");
+  fs.writeFileSync(path.join(demo.scenarioDir, "task.md"), "Fix the total, it is wrong.\n");
+
+  for (const [file, content] of Object.entries({
+    ".gitignore": "out/\n",
+    "README.md": "# Till\n",
+    "src/total.sh": "echo 41\n",
+    ...files,
+  })) {
+    fs.mkdirSync(path.dirname(path.join(repository, file)), { recursive: true });
+    fs.writeFileSync(path.join(repository, file), content);
+  }
+
+  return { ...demo, repository };
+}
+
+const gitIn = (cwd: string, ...args: Array<string>) =>
+  execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+test("workdir/: the agent starts in a committed repository with a clean status", () => {
+  const dir = tmp("repository");
+
+  try {
+    const { scenarioDir, repository } = repositoryRoot(dir, { "AGENTS.md": "Be brief.\n" });
+    fs.chmodSync(path.join(repository, "src/total.sh"), 0o755);
+    const { workdir, installed } = generate(dir, {}, scenarioDir);
+    assert.deepEqual(installed, ["demo"]);
+    assert.equal(gitIn(workdir, "status", "--porcelain"), "", "the installed skill stays out");
+    assert.equal(gitIn(workdir, "log", "--format=%an %s"), "Dev chore: initial import");
+    assert.equal(
+      gitIn(workdir, "ls-tree", "-r", "--format=%(objectmode) %(path)", "HEAD"),
+      "100644 .gitignore\n100644 AGENTS.md\n100644 README.md\n100755 src/total.sh",
+    );
+    assert.equal(gitIn(workdir, "config", "user.email"), "dev@example.com", "the agent can commit");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("workdir/: run and lint refuse the same starting repositories", () => {
+  const dir = tmp("repository-rules");
+
+  try {
+    const { scenarioDir, repository } = repositoryRoot(dir);
+    assert.deepEqual(lintSkills(dir).errors, []);
+
+    const refused = (message: string) => {
+      assert.throws(() => generate(dir, { control: true }, scenarioDir), { message });
+      assert.deepEqual(lintSkills(dir).errors, [`evals/demo/basic: ${message}`]);
+    };
+
+    for (const [file, message] of [
+      ["opencode.json", "starting file targets a reserved path: opencode.json"],
+      ["lib/.git/HEAD", "starting file targets a reserved path: lib/.git"],
+      [
+        ".claude/skills/demo/SKILL.md",
+        "starting file .claude/skills/demo/SKILL.md has the ID of the installed skill demo",
+      ],
+    ]) {
+      fs.mkdirSync(path.dirname(path.join(repository, file)), { recursive: true });
+      fs.writeFileSync(path.join(repository, file), "x");
+      refused(message);
+      fs.rmSync(path.join(repository, file.split("/")[0]), { recursive: true });
+    }
+
+    fs.symlinkSync(path.join(scenarioDir, "criteria.json"), path.join(repository, "notes.json"));
+    refused("workdir/ contains a symbolic link: notes.json");
+    fs.rmSync(path.join(repository, "notes.json"));
+
+    fs.writeFileSync(path.join(scenarioDir, "task.md"), inlineTask("a.md"));
+    refused("a scenario starts from workdir/ or from FILE blocks, not from both");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

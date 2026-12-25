@@ -47,6 +47,13 @@ export function giveToAgent(target: string): void {
   }
 }
 
+// SAFETY: the agent may pass through these directories but not list them, so it finds neither criteria nor manifests.
+export function openToAgent(dir: string): void {
+  if (isIsolated()) {
+    fs.chmodSync(dir, 0o711);
+  }
+}
+
 export function tempDir(): string {
   return fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "sc-"));
 }

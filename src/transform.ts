@@ -28,7 +28,14 @@ function capped(rel: string, text: string): string {
   return `=== OUTPUT FILE: ${rel} (truncated: showing ${PER_FILE_CAP} of ${text.length} chars) ===\n${safeSlice(text, PER_FILE_CAP)}\n=== END OUTPUT FILE ===`;
 }
 
-export const SKIPPED_DIRS = new Set([".opencode", "node_modules", ".cache", ".npm", ".pnpm-store"]);
+export const SKIPPED_DIRS = new Set([
+  ".git",
+  ".opencode",
+  "node_modules",
+  ".cache",
+  ".npm",
+  ".pnpm-store",
+]);
 
 export default function transform(output: string, context: TransformContext): string {
   const workdir = context.vars.workdir;

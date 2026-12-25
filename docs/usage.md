@@ -23,7 +23,8 @@ Checks each `<root>/skills/<skill>/`:
   named after a skill
 - No eval `task.md` names a skill from the root outside its inline input files
 - Every eval `criteria.json` meets the
-  [criteria contract](scenarios.md#criteriajson)
+  [criteria contract](scenarios.md#criteriajson), and every
+  [starting repository](scenarios.md#workdir) holds only what `run` accepts
 
 Dot-directories under `skills/` (`.claude-plugin`) are skipped. Findings print
 one per line, relative to the root, then a count. Exit 0 clean, 1 with

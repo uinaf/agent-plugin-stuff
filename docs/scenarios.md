@@ -1,11 +1,12 @@
 # Writing scenarios
 
-A scenario is two files in a fixed location; a directory missing either is not
-discovered:
+A scenario is a directory in a fixed location. One without both required files
+is not discovered:
 
 ```text
-<root>/evals/<skill>/<scenario>/task.md
-<root>/evals/<skill>/<scenario>/criteria.json
+<root>/evals/<skill>/<scenario>/task.md         required: the request
+<root>/evals/<skill>/<scenario>/criteria.json   required: how it is graded
+<root>/evals/<skill>/<scenario>/workdir/        optional: the starting repository
 ```
 
 `<root>/cli/<tool>/evals/` holds the scenarios for `<root>/cli/<tool>/skills/`.
@@ -31,12 +32,26 @@ Fix the failing check in the config below.
 ```
 
 The prompt then says "Input file `config.json` is available in your working
-directory." Destinations must stay under the workdir, must not collide, and
-must not target `.git/`, `.opencode/`, `node_modules/`, or `opencode.json[c]`.
+directory." Destinations must stay under the workdir and must not collide.
 
-`AGENTS.md`, `CLAUDE.md`, `.claude/` and `.agents/` are allowed, and OpenCode
-loads the rules and skills in them. A skill there with the ID of an installed
-one is an error, also in a control.
+For more than a few files, use a starting repository.
+
+## workdir/
+
+The starting repository, as an alternative to FILE blocks. The runner copies it
+in and commits it to a fresh Git repository as `Dev <dev@example.com>`, so the
+agent has a history and a clean status. The installed skills are excluded from
+Git.
+
+These rules hold for FILE blocks too, and `skillcheck lint` applies them:
+
+- `.git/`, `.opencode/`, `node_modules/` and `opencode.json[c]` are reserved.
+- `AGENTS.md`, `CLAUDE.md`, `.claude/` and `.agents/` are allowed, and OpenCode
+  loads the rules and skills in them. A skill there with the ID of an installed
+  one is an error, also in a control.
+- A symbolic link is an error.
+
+## Writing the task
 
 Write the task the way a user would, without the skill's name, its steps, or
 the checklist: routing is part of what is measured.
@@ -105,8 +120,8 @@ either installs nothing and requires nothing.
 
 The agent's final message, plus every workdir file that differs from the
 pre-run manifest. Deleted inputs, unreadable files, and non-regular files are
-named rather than read. `.opencode/`, `node_modules`, and tool caches are
-skipped.
+named rather than read. `.git/`, `.opencode/`, `node_modules`, and tool caches
+are skipped.
 
 Each file is capped at 16,000 characters and the total at 64,000. Keep
 fixtures small enough that the deliverable fits.

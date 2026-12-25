@@ -3,7 +3,8 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { OpencodeOptions } from "./opencode-provider.ts";
-import { giveToAgent, isIsolated } from "./sandbox.ts";
+import { createRepository } from "./repository.ts";
+import { giveToAgent, openToAgent } from "./sandbox.ts";
 import { SKIPPED_DIRS } from "./transform.ts";
 
 export const FILE_BLOCK = /^=+ FILE: (.+?) =+\n([\s\S]*?)\n=+ END FILE =+$/gm;
@@ -29,6 +30,7 @@ export interface Scenario {
   alternatives: Array<string>;
   task: string;
   files: Array<{ name: string; content: string }>;
+  repository?: string;
   criteria: Criteria;
 }
 
@@ -101,6 +103,8 @@ export function loadScenario(scenarioDir: string): Scenario {
     return `(Input file \`${name.trim()}\` is available in your working directory.)`;
   });
 
+  const repository = path.join(scenarioDir, "workdir");
+
   return {
     skill,
     scenario,
@@ -108,6 +112,7 @@ export function loadScenario(scenarioDir: string): Scenario {
     alternatives,
     task,
     files,
+    ...(fs.existsSync(repository) ? { repository } : {}),
     criteria,
   };
 }
@@ -385,50 +390,78 @@ export function installedSkills(s: Pick<Scenario, "skillDir" | "alternatives">):
   ];
 }
 
+export function assertStart(s: Scenario): void {
+  const skills = installedSkills(s);
+
+  if (s.repository !== undefined && s.files.length > 0) {
+    throw new Error("a scenario starts from workdir/ or from FILE blocks, not from both");
+  }
+
+  const seen = new Set<string>();
+
+  for (const { name } of s.files) {
+    const file = path.posix.normalize(name);
+
+    if (file === "." || file === ".." || file.startsWith("../") || path.isAbsolute(file)) {
+      throw new Error(`embedded file escapes workdir: ${name}`);
+    }
+
+    assertFixture(file, skills);
+
+    if (seen.has(file)) {
+      throw new Error(`duplicate embedded file: ${name}`);
+    }
+
+    seen.add(file);
+  }
+
+  if (s.repository === undefined) {
+    return;
+  }
+
+  for (const e of fs.readdirSync(s.repository, { recursive: true, withFileTypes: true })) {
+    const file = path.relative(s.repository, path.join(e.parentPath, e.name));
+
+    // SAFETY: a link could reach the criteria or carry the agent's writes out of the workdir.
+    if (e.isSymbolicLink()) {
+      throw new Error(`workdir/ contains a symbolic link: ${file}`);
+    }
+
+    assertFixture(file, skills);
+  }
+}
+
 export const MISPLACED_EVALS = "scenarios live in evals/<skill>/<scenario>/, not in the skill";
 
 const SKILL_ROOT = path.join(".opencode", "skills");
 
 export function materialize(
   s: Scenario,
-  runDir: string,
+  trialDir: string,
   variant: Variant,
 ): { workdir: string; manifestPath: string } {
-  const workdir = path.join(runDir, "workdir");
-  fs.rmSync(runDir, { recursive: true, force: true });
+  assertStart(s);
+
+  const workdir = path.join(trialDir, "workdir");
+  fs.rmSync(trialDir, { recursive: true, force: true });
   fs.mkdirSync(workdir, { recursive: true });
+  openToAgent(trialDir);
 
-  const seen = new Set<string>();
+  for (const { name, content } of s.files) {
+    const file = path.join(workdir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
 
-  const skills = installedSkills(s);
-
-  const planned = s.files.map((f) => {
-    const dest = path.resolve(workdir, f.name);
-    const rel = path.relative(workdir, dest);
-
-    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
-      throw new Error(`embedded file escapes workdir: ${f.name}`);
-    }
-
-    assertFixture(rel.split(path.sep).join("/"), skills);
-
-    if (seen.has(dest)) {
-      throw new Error(`duplicate embedded file: ${f.name}`);
-    }
-
-    seen.add(dest);
-
-    return { dest, content: f.content };
-  });
-
-  for (const { dest, content } of planned) {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, content);
+  if (s.repository !== undefined) {
+    fs.cpSync(s.repository, workdir, { recursive: true });
+    giveToAgent(workdir);
+    createRepository(workdir);
   }
 
   const skillsRoot = path.dirname(s.skillDir);
 
-  for (const name of variant === "control" ? [] : skills) {
+  for (const name of variant === "control" ? [] : installedSkills(s)) {
     const from = fs.realpathSync(path.join(skillsRoot, name));
     fs.cpSync(from, path.join(workdir, SKILL_ROOT, name), {
       recursive: true,
@@ -477,7 +510,8 @@ export function materialize(
   };
 
   walk(workdir);
-  const manifestPath = path.join(runDir, "manifest.json");
+  giveToAgent(workdir);
+  const manifestPath = path.join(trialDir, "manifest.json");
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), { mode: 0o600 });
 
   return { workdir, manifestPath };
@@ -565,17 +599,6 @@ export function resolvePackageDir(pkg: string): string | undefined {
     .find((dir) => fs.existsSync(path.join(dir, "package.json")));
 }
 
-function handOverToAgent(runDir: string, trials: Array<TrialDir>): void {
-  for (const dir of [path.dirname(runDir), runDir]) {
-    fs.chmodSync(dir, 0o711);
-  }
-
-  for (const t of trials) {
-    fs.chmodSync(path.dirname(t.workdir), 0o711);
-    giveToAgent(t.workdir);
-  }
-}
-
 export function generateRun(
   scenarioDir: string,
   opts: RunOptions,
@@ -587,6 +610,8 @@ export function generateRun(
   // SAFETY: the agent sees its working directory, so the path must not name the skill, the model or a control.
   const runDir = path.join(paths.scratchDir, digest(name));
   fs.rmSync(runDir, { recursive: true, force: true });
+  fs.mkdirSync(runDir, { recursive: true });
+  [paths.scratchDir, runDir].forEach(openToAgent);
 
   const trials = Array.from({ length: opts.trials ?? 1 }, (_, i) =>
     materialize(s, path.join(runDir, trialLabel(i)), variant),
@@ -599,10 +624,6 @@ export function generateRun(
   const configPath = path.join(runDir, "promptfooconfig.json");
   // SAFETY: the config carries the grading criteria; the agent must never read it.
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { mode: 0o600 });
-
-  if (isIsolated()) {
-    handOverToAgent(runDir, trials);
-  }
 
   return { name, configPath, skill: s.skill, scenario: s.scenario, variant };
 }

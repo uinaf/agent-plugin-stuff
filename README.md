@@ -46,6 +46,7 @@ the current directory.
 <root>/skills/<skill>/SKILL.md                       linted
 <root>/evals/<skill>/<scenario>/task.md              the problem + input files
 <root>/evals/<skill>/<scenario>/criteria.json        the weighted checklist
+<root>/evals/<skill>/<scenario>/workdir/             optional starting repository
 <root>/.agent-plugin-stuff/                          results, scorecards
 ```
 

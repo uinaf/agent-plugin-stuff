@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  assertStart,
   FILE_BLOCK,
   isHiddenSkill,
+  loadScenario,
   locate,
   MISPLACED_EVALS,
   parseCriteria,
@@ -148,6 +150,18 @@ export function lintSkills(root: string): LintReport {
   return { errors, count: skills.length };
 }
 
+function passes(label: string, errors: Array<string>, check: () => unknown): boolean {
+  try {
+    check();
+
+    return true;
+  } catch (error) {
+    errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+
+    return false;
+  }
+}
+
 function lintEvals(skills: Array<string>, root: string, errors: Array<string>): void {
   const names = skills.map((dir) => path.basename(dir));
 
@@ -162,20 +176,18 @@ function lintEvals(skills: Array<string>, root: string, errors: Array<string>): 
     const skillMd = path.join(skillDir, "SKILL.md");
     const hidden = fs.existsSync(skillMd) && isHiddenSkill(fs.readFileSync(skillMd, "utf8"));
     const criteria = path.join(dir, "criteria.json");
-
-    if (fs.existsSync(criteria)) {
-      try {
-        parseCriteria(dir, hidden);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        errors.push(`${path.relative(root, criteria)}: ${message}`);
-      }
-    }
-
     const file = path.join(dir, "task.md");
+
+    const valid =
+      fs.existsSync(criteria) &&
+      passes(path.relative(root, criteria), errors, () => parseCriteria(dir, hidden));
 
     if (!fs.existsSync(file)) {
       continue;
+    }
+
+    if (valid && fs.existsSync(skillMd)) {
+      passes(path.relative(root, dir), errors, () => assertStart(loadScenario(dir)));
     }
 
     const text = fs.readFileSync(file, "utf8").replace(FILE_BLOCK, "");
