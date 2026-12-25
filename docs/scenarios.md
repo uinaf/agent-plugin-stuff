@@ -8,9 +8,8 @@ discovered:
 <root>/skills/<skill>/evals/<scenario>/criteria.json
 ```
 
-The path is the identity: `<skill>--<scenario>` names the run, the result file,
-and the scorecard entry. Codex and Grok results gain `--codex` and `--grok`
-suffixes.
+The path is the identity: skill and scenario name the run, the result file, and
+the scorecard entry, together with the agent and the variant.
 
 ## task.md
 
@@ -27,15 +26,16 @@ Fix the failing check in the config below.
 
 The prompt then says "Input file `config.json` is available in your working
 directory." Destinations must stay under the workdir, must not collide, and
-must not target `.claude/`, `.agents/`, `.grok/`, or `node_modules/`.
+must not target `.opencode/`, `.claude/`, `.agents/`, `node_modules/`, or
+`opencode.json[c]`.
 
 Write the task the way a user would, without the skill's name, its steps, or
 the checklist: routing is part of what is measured.
 `skillcheck lint` rejects a task that names any skill in the root.
 
-The agent runs online with a shell and web access. On a host run it has the
-operator's logins, so a task must never ask for a live mutation such as
-posting a comment, pushing, publishing, or writing to a shared workspace. Put
+The agent runs online with a shell and web access, and cannot ask questions. On
+a host run it can reach the operator's files, so a task must never ask for a
+live mutation such as posting a comment, pushing, publishing, or writing to a shared workspace. Put
 that state in fixture files and grade the plan. Checks the agent can run
 itself (install, build, test, fetch a public page) are fair to require.
 
@@ -58,7 +58,9 @@ are relative. `skillcheck lint` applies these checks and the `skill_use` and
 
 Each item becomes one `llm-rubric` assertion weighted by `max_score`, in an
 assert-set with threshold 0.7. A separate `skill-used` assertion must also
-pass, so good output without loading the skill still fails.
+pass, so good output without loading the skill still fails. A completed `skill`
+call counts as loading, and so does a read or a shell command that printed the
+installed `SKILL.md`. A load inside a subagent does not count.
 
 Write descriptions a judge can check against the deliverable: an observable
 property. Weight the items that would make a reviewer reject the
@@ -67,11 +69,11 @@ otherwise grade the property the tool provides.
 
 ### skill_use
 
-| Value                  | Use                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------ |
-| `"required"` (default) | The skill must load                                                                  |
-| `"optional"`           | Out-of-lane scenario; loading is recorded, never failed                              |
-| `"forbidden"`          | Near miss: fails when this skill loads. Not on Grok, whose load evidence is too thin |
+| Value                  | Use                                                     |
+| ---------------------- | ------------------------------------------------------- |
+| `"required"` (default) | The skill must load                                     |
+| `"optional"`           | Out-of-lane scenario; loading is recorded, never failed |
+| `"forbidden"`          | Near miss: fails when this skill loads                  |
 
 ## Trigger scenarios
 
@@ -94,7 +96,7 @@ either installs nothing and requires nothing.
 
 The agent's final message, plus every workdir file that differs from the
 pre-run manifest. Deleted inputs, unreadable files, and non-regular files are
-named rather than read. Agent config roots, `node_modules`, and tool caches are
+named rather than read. `.opencode/`, `node_modules`, and tool caches are
 skipped.
 
 Each file is capped at 16,000 characters and the total at 64,000. Keep
@@ -113,12 +115,10 @@ Each trial runs in a fresh directory under the system temp dir, outside the
 root, so the agent cannot reach the skill's source, its evals, or the
 repository's agent guidance.
 
-- The skill is installed where the harness discovers skills
-  (`.claude/skills/`, plus `.agents/skills/` on Codex, or `.grok/skills/` on
-  Grok), without its `evals/` directory.
+- The skill is installed in `.opencode/skills/`, without its `evals/` directory.
 - A symbolic link inside an installed skill is rejected.
 - Sibling skills the skill links to, followed transitively, are installed
   beside it, so links such as `../other/SKILL.md` resolve. A control run
   installs none of them.
-- A Codex run gets a private `CODEX_HOME` and `HOME` that hide the operator's
-  user-level skills, plugins, and global guidance.
+- A trial is stopped after 15 minutes and a judge call after 5; both are errors.
+  Every process a trial started in its workdir is killed when the trial ends.

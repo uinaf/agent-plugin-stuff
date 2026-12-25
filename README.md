@@ -4,8 +4,8 @@
 
 Linters and eval harness for agent plugins, skills, and rules: keyless
 structural linters (`plugincheck`, `rulecheck`, `skillcheck lint`) any repo can
-run in CI, and a promptfoo-driven eval loop (`skillcheck`) that grades what a
-skill makes an agent do.
+run in CI, and an eval loop (`skillcheck`) that runs a skill in OpenCode on the
+model you name and grades what it makes the agent do.
 
 ## Install
 
@@ -14,7 +14,8 @@ pnpm add -D @uinaf/agent-plugin-stuff
 ```
 
 Node 24 or newer. The lint-only install has no regular dependencies and runs
-no install scripts. Evals need optional peers ([adoption](docs/adoption.md)).
+no install scripts. Evals need OpenCode and promptfoo
+([adoption](docs/adoption.md)).
 
 ## Use
 
@@ -22,12 +23,15 @@ no install scripts. Evals need optional peers ([adoption](docs/adoption.md)).
 plugincheck                                  # skills + rules + manifests + MCP parity
 rulecheck                                    # nonempty Markdown rules + links
 skillcheck lint                              # skills + eval scenarios only
-skillcheck run skills/wat/evals/basic        # one scenario, graded end to end
-skillcheck sweep --trials 3                  # every scenario, three trials each
 skillcheck summarize                         # per-scenario and per-skill scorecard
+
+# one scenario, graded end to end; sweep runs them all
+skillcheck run skills/wat/evals/basic --config provider.json \
+  --agent gateway/claude-opus-5-6#medium --judge gateway/claude-opus-5-6#medium
 ```
 
-`run` and `sweep` need model auth ([usage](docs/usage.md#auth)).
+`run` and `sweep` need a [provider config](docs/usage.md#provider-config) and
+spend model credits.
 
 ## Layout contract
 
@@ -52,7 +56,7 @@ CLI it documents.
 
 | Doc                                                                                            | When                                  |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------- |
-| [Usage](docs/usage.md)                                                                         | Every subcommand, flag, and auth path |
+| [Usage](docs/usage.md)                                                                         | Every subcommand, flag, and measure   |
 | [Scenarios](docs/scenarios.md)                                                                 | Writing an eval scenario              |
 | [Adoption](docs/adoption.md)                                                                   | Wiring the lint into another repo     |
 | [Contributing](CONTRIBUTING.md)                                                                | Local setup and the verify gate       |

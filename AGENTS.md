@@ -11,10 +11,13 @@ map.
   subcommand resolves one root: `--root`, else the cwd.
 - `lint` has no dependencies, no network, and no model auth. Consumer CI runs
   it, including installs with `--ignore-scripts`.
-- promptfoo and the provider SDKs are optional `peerDependencies`, so a
-  lint-only consumer stays small. `run` and `sweep` preflight the peers they
-  need and exit 2 with the install command. promptfoo runs from its resolved
-  install path; `npx` would fetch an unpinned copy.
+- promptfoo is an optional `peerDependency`, so a lint-only consumer stays
+  small. `run` and `sweep` preflight promptfoo and the `opencode` command and
+  exit 2 with the install command. promptfoo runs from its resolved install
+  path; `npx` would fetch an unpinned copy.
+- Agent and judge both run OpenCode, through `src/opencode-provider.ts`, with a
+  private `HOME` that holds only the operator's provider config. Results are
+  filed by model reference.
 - Scratch workdirs stay in the system temp dir, outside the root, so the agent
   cannot read the skill's source, its evals, or the repo's agent guidance.
 - `test/fixtures/` is lint input, and one tree is deliberately broken. Keep
@@ -26,4 +29,4 @@ map.
 Setup and validation: [CONTRIBUTING.md](CONTRIBUTING.md). `pnpm exec vp pack`
 builds `dist/` alone.
 
-`run`, `sweep`, and `summarize` spend model auth. Operators run them by hand.
+`run` and `sweep` spend model credits. Operators run them by hand.

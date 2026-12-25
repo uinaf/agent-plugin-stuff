@@ -25,8 +25,8 @@ pnpm exec vp test run
 pnpm exec vp test watch
 ```
 
-`run`, `sweep`, and `summarize` need model auth ([usage](docs/usage.md#auth))
-and are not part of the gate.
+`run` and `sweep` need a [provider config](docs/usage.md#provider-config) and
+are not part of the gate.
 
 ## Pull requests
 
