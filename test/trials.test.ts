@@ -1654,6 +1654,15 @@ test("classifyResult: a failed judge call errors the trial instead of scoring it
   });
 });
 
+test("classifyResult: a judge score outside 0 to 1 errors the trial", () => {
+  for (const score of [10, -1]) {
+    assert.deepEqual(
+      classifyResult({ results: { results: [judgeRow(false, { score, pass: true })] } }),
+      { error: `grading failed: score ${score} is not between 0 and 1` },
+    );
+  }
+});
+
 test("materialize: refuses a skill that still holds evals", () => {
   const dir = tmp("misplaced-evals");
 

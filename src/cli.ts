@@ -432,6 +432,12 @@ function classifyRow(
     return { error: `grading failed${reason ? `: ${reason.slice(0, 300)}` : ""}` };
   }
 
+  const outOfRange = items.find((c) => !(Number(c?.score) >= 0 && Number(c?.score) <= 1));
+
+  if (outOfRange) {
+    return { error: `grading failed: score ${String(outOfRange.score)} is not between 0 and 1` };
+  }
+
   const failedRequired = items.flatMap((c) =>
     Number(c?.score) >= PASS_THRESHOLD ? [] : requiredName(c),
   );
