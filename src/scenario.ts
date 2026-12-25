@@ -4,8 +4,15 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { Context } from "./context.ts";
 import type { OpencodeOptions } from "./opencode-provider.ts";
-import { createRepository, recordStart, runSetup } from "./repository.ts";
-import { giveToAgent, openToAgent, SKIPPED_DIRS } from "./sandbox.ts";
+import { createRepository, hideFromGit, recordStart, runSetup } from "./repository.ts";
+import {
+  giveToAgent,
+  INSTALL_ROOT,
+  installedOnly,
+  openToAgent,
+  recordInstalled,
+  SKIPPED_DIRS,
+} from "./sandbox.ts";
 import { hasFolder, readTree, writeTree } from "./tree.ts";
 
 export const FILE_BLOCK = /^=+ FILE: (.+?) =+\n([\s\S]*?)\n=+ END FILE =+$/gm;
@@ -479,7 +486,7 @@ function skillMarkdown(dir: string): Array<string> {
   return out;
 }
 
-const RESERVED = new Set([".opencode", "node_modules", "opencode.json", "opencode.jsonc"]);
+const RESERVED = new Set([INSTALL_ROOT, "node_modules", "opencode.json", "opencode.jsonc"]);
 
 function skillIdOf(file: string): string | undefined {
   const [, id] =
@@ -591,7 +598,6 @@ const treeOf = (dir: string): Array<{ file: string; isLink: boolean }> =>
 
 export const MISPLACED_EVALS = "scenarios live in evals/<skill>/<scenario>/, not in the skill";
 
-const INSTALL_ROOT = ".opencode";
 const SKILL_ROOT = path.join(INSTALL_ROOT, "skills");
 
 function installSkills(s: SkillScenario, workdir: string, variant: string): void {
@@ -678,11 +684,22 @@ export function materialize(
     writeTree(context?.files ?? [], path.join(workdir, INSTALL_ROOT));
   }
 
+  const installed = recordInstalled(workdir);
+
+  if (s.repository !== undefined) {
+    hideFromGit(workdir, installed);
+  }
+
+  const isInstalled = installedOnly(workdir);
   const manifest: Record<string, string> = {};
 
   const walk = (dir: string): void => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
+
+      if (isInstalled(p)) {
+        continue;
+      }
 
       if (e.isDirectory()) {
         if (!SKIPPED_DIRS.has(e.name)) {

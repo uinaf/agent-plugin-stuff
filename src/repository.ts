@@ -56,6 +56,14 @@ export function createRepository(workdir: string): void {
   run("commit", "--quiet", "--allow-empty", "--message", "chore: initial import");
 }
 
+export function hideFromGit(workdir: string, files: Array<string>): void {
+  const lines = files.map((file) => `/${file.replaceAll(/[\\*?[\]\s]/g, String.raw`\$&`)}\n`);
+
+  for (const gitDir of [path.join(workdir, ".git"), path.join(path.dirname(workdir), START_GIT)]) {
+    fs.appendFileSync(path.join(gitDir, "info", "exclude"), lines.join(""));
+  }
+}
+
 const SETUP_TIMEOUT_MS = 2 * 60_000;
 
 export function runSetup(script: string, workdir: string): void {

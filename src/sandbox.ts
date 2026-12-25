@@ -3,14 +3,42 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const SKIPPED_DIRS = new Set([
-  ".git",
-  ".opencode",
-  "node_modules",
-  ".cache",
-  ".npm",
-  ".pnpm-store",
-]);
+export const SKIPPED_DIRS = new Set([".git", "node_modules", ".cache", ".npm", ".pnpm-store"]);
+
+export const INSTALL_ROOT = ".opencode";
+const INSTALLED = "installed.json";
+
+const entriesIn = (workdir: string, dir: string): Array<{ name: string; isDir: boolean }> =>
+  fs.readdirSync(dir, { recursive: true, withFileTypes: true }).map((e) => ({
+    name: path.relative(workdir, path.join(e.parentPath, e.name)),
+    isDir: e.isDirectory(),
+  }));
+
+export function recordInstalled(workdir: string): Array<string> {
+  const root = path.join(workdir, INSTALL_ROOT);
+
+  const entries = fs.existsSync(root)
+    ? [{ name: INSTALL_ROOT, isDir: true }, ...entriesIn(workdir, root)]
+    : [];
+
+  const names = entries.map(({ name }) => name);
+  const record = path.join(path.dirname(workdir), INSTALLED);
+  fs.writeFileSync(record, JSON.stringify(names), { mode: 0o600 });
+
+  return entries.filter(({ isDir }) => !isDir).map(({ name }) => name);
+}
+
+// SAFETY: installed skills stay hidden from grading, so it sees the same files in every variant. Anything else in .opencode/ is the agent's work.
+export function installedOnly(workdir: string): (file: string) => boolean {
+  const record = path.join(path.dirname(workdir), INSTALLED);
+  const names: Array<string> = JSON.parse(fs.readFileSync(record, "utf8"));
+  const installed = new Set(names);
+
+  return (file) =>
+    installed.has(path.relative(workdir, file)) &&
+    (!fs.lstatSync(file).isDirectory() ||
+      entriesIn(workdir, file).every(({ name }) => installed.has(name)));
+}
 
 export function isIsolated(): boolean {
   return (

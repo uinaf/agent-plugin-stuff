@@ -154,7 +154,7 @@ same answer every time:
 - Bash runs it in the workdir as the agent's user, without your keys,
   while no agent of the run is running. The agent never sees the command.
 - Each command gets its own copy of the finished workdir, so it may change or
-  delete files. The installed skills are not in the copy.
+  delete files. The installed skills are not in the copy; a skill the agent wrote is.
 - `protected` lists files and directories to restore first, so an agent cannot
   pass by editing the check. Files it added to a protected directory stay.
 - `$BASE` is the commit the agent started from. It and `protected` need a
@@ -263,9 +263,9 @@ With FILE blocks, the work is every workdir file that differs from the pre-run
 manifest. Deleted inputs, unreadable files, and non-regular files are named
 rather than read.
 
-`.git/`, `.opencode/`, `node_modules`, and tool caches are skipped. Each file is
-capped at 16,000 characters and the total at 64,000. Keep fixtures small enough
-that the deliverable fits.
+`.git/`, `node_modules`, tool caches, and what the runner installed in
+`.opencode/` are skipped. Each file is capped at 16,000 characters and the total
+at 64,000. Keep fixtures small enough that the deliverable fits.
 
 ## Hidden skills
 
