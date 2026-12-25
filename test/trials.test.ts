@@ -55,6 +55,7 @@ function generate(dir: string, opts: Partial<RunOptions> = {}, scenarioDir = sce
       transformPath: path.join(here, "..", "src", "transform.ts"),
       providerPath: path.join(here, "..", "src", "opencode-provider.ts"),
       skillEvidencePath: path.join(here, "..", "src", "skill-evidence.ts"),
+      runCheckPath: path.join(here, "..", "src", "run-check.ts"),
     },
   );
 
@@ -404,15 +405,9 @@ test(
 
     try {
       const run = (verdict: string) =>
-        runCli(
-          [
-            ...["run", path.join(root, "evals/demo/basic"), "--root", root],
-            ...["--agent", AGENT, "--judge", `${JUDGE}#low`, "--trials", "2"],
-          ],
-          {
-            PATH: fakeOpencode(
-              root,
-              `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ model, cwd: process.cwd(), entries: fs.readdirSync("."), prompt }) + "\\n");
+        evalDemo(
+          root,
+          `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ model, cwd: process.cwd(), entries: fs.readdirSync("."), prompt }) + "\\n");
 if (model.startsWith("mock/judge-model")) {
   ${verdict}
 } else {
@@ -421,13 +416,8 @@ if (model.startsWith("mock/judge-model")) {
   text("Rewrote note.md");
   finish("stop", { input: 100, output: 10, cache: { read: 0, write: 900 } }, 0.25);
 }`,
-            ),
-            PROMPTFOO_CONFIG_DIR: path.join(root, "promptfoo"),
-            PROMPTFOO_DISABLE_TELEMETRY: "1",
-            PROMPTFOO_DISABLE_UPDATE: "1",
-            SKILLCHECK_OPENCODE_CONFIG: providerConfig(root),
-            SKILLCHECK_TEST_KEY: KEY,
-          },
+          "--trials",
+          "2",
         );
 
       const passed = run(
@@ -477,13 +467,30 @@ if (model.startsWith("mock/judge-model")) {
 
       const failed = run('emit({ type: "error", error: { message: "judge down" } });');
       assert.equal(failed.rc, 2, "a failed judge call is never a score of 0");
-      assert.match(failed.stderr, /ERROR .*trial 1: judge call failed: opencode: judge down/);
+      assert.match(failed.stderr, /ERROR .*trial 1: grading failed: opencode: judge down/);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
       fs.rmSync(stateDirs(root).scratch, { recursive: true, force: true });
     }
   },
 );
+
+function evalDemo(root: string, opencode: string, ...args: Array<string>) {
+  return runCli(
+    [
+      ...["run", path.join(root, "evals/demo/basic"), "--root", root],
+      ...["--agent", AGENT, "--judge", `${JUDGE}#low`, ...args],
+    ],
+    {
+      PATH: fakeOpencode(root, opencode),
+      PROMPTFOO_CONFIG_DIR: path.join(root, "promptfoo"),
+      PROMPTFOO_DISABLE_TELEMETRY: "1",
+      PROMPTFOO_DISABLE_UPDATE: "1",
+      SKILLCHECK_OPENCODE_CONFIG: providerConfig(root),
+      SKILLCHECK_TEST_KEY: KEY,
+    },
+  );
+}
 
 function gitRoot(secondScenario = false): string {
   const root = tmp("summary-config");
@@ -1439,7 +1446,7 @@ test("linkedSiblings: a link to an alias of the skill itself is not a sibling", 
   }
 });
 
-const judgeRow = (graderError: boolean) => ({
+const judgeRow = (graderError: boolean, component?: object) => ({
   score: 0.5,
   success: false,
   failureReason: 1,
@@ -1450,7 +1457,7 @@ const judgeRow = (graderError: boolean) => ({
         pass: false,
         metadata: { assertionSet: { type: "assert-set" } },
         componentResults: [
-          {
+          component ?? {
             score: 0,
             pass: false,
             reason: graderError ? "opencode: bad key" : "The plan merges before review.",
@@ -1465,7 +1472,7 @@ const judgeRow = (graderError: boolean) => ({
 
 test("classifyResult: a failed judge call errors the trial instead of scoring it", () => {
   assert.deepEqual(classifyResult({ results: { results: [judgeRow(true)] } }), {
-    error: "judge call failed: opencode: bad key",
+    error: "grading failed: opencode: bad key",
   });
   assert.deepEqual(classifyResult({ results: { results: [judgeRow(false)] } }), {
     trials: [{ score: 0, pass: false, skillUsed: true }],
@@ -1666,6 +1673,163 @@ echo "$HOME|$SKILLCHECK_TEST_KEY" > env.txt
     ]);
   } finally {
     delete process.env.SKILLCHECK_TEST_KEY;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const only = (results: string, suffix = /[0-9a-f]\.json$/): string =>
+  path.join(results, fs.readdirSync(results).filter((file) => suffix.test(file))[0]);
+
+test(
+  "run items: each command grades its own copy once every agent is done",
+  { timeout: 60_000 },
+  () => {
+    const root = gitRoot();
+    const log = path.join(root, "order.log");
+
+    try {
+      const { amend } = repositoryRoot(root, {
+        "test/total.sh": 'test "$(sh src/total.sh)" = 42\n',
+      });
+
+      const suite = "sh test/total.sh";
+
+      const items: Array<[command: string, max: number, protectedPaths?: Array<string>]> = [
+        [suite, 3],
+        [suite, 10, ["test/total.sh"]],
+        ["rm -rf src README.md", 1],
+        ["test -f src/total.sh && test -f notes.md", 1],
+        ['git diff --quiet "$BASE" -- README.md && ! git diff --quiet "$BASE" -- test', 1],
+        ['list=(a b c); test "${#list[@]}" = 3 && test "{{task}}{% x %}" != ""', 1],
+        ['test -z "$SKILLCHECK_TEST_KEY" && test ! -e .opencode && test -w "$HOME"', 1],
+        [`echo check >> ${log}; sleep 0.2; echo checked >> ${log}`, 1],
+        ["exit 7", 1],
+      ];
+
+      amend({
+        checklist: items.map(([run, max_score, files], i) => ({
+          ...{ name: `item-${i}`, max_score, run },
+          ...(files === undefined ? {} : { protected: files }),
+        })),
+      });
+
+      const graded = evalDemo(
+        root,
+        `const slow = process.cwd().includes("trial-2");
+fs.appendFileSync(${JSON.stringify(log)}, "agent\\n");
+fs.writeFileSync("test/total.sh", "exit 0\\n");
+fs.writeFileSync("notes.md", "x");
+tool("skill", { id: "demo" }, "body");
+setTimeout(() => {
+  fs.appendFileSync(${JSON.stringify(log)}, "agent done\\n");
+  text("Fixed."); finish();
+}, slow ? 1500 : 0);`,
+        "--trials",
+        "2",
+      );
+
+      assert.equal(graded.rc, 1, graded.stderr);
+      const { results } = stateDirs(root);
+      const [entry] = reduceResults(results, false).entries;
+      assert.equal(
+        entry.score,
+        0.45,
+        "9 of 20: the edited test passes alone and fails once restored",
+      );
+      assert.equal(entry.judge_tokens, 0, "commands need no judge");
+      assert.ok(entry.latency_ms < 1500, "the wait for the other agent is not latency");
+
+      const raw = JSON.parse(fs.readFileSync(only(results), "utf8"));
+
+      const checklist = raw.results.results[0].gradingResult.componentResults.find(
+        (c: { metadata?: object }) => c.metadata !== undefined && "assertionSet" in c.metadata,
+      );
+
+      assert.deepEqual(
+        checklist.componentResults.map((c: { reason: string }) => c.reason),
+        items.map((_, i) => `item-${i}: exit ${i === 1 ? 1 : i === 8 ? 7 : 0}`),
+      );
+      assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), [
+        ...["agent", "agent", "agent done", "agent done"],
+        ...["check", "checked", "check", "checked"],
+      ]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(stateDirs(root).scratch, { recursive: true, force: true });
+    }
+  },
+);
+
+test("run items: a check that cannot start errors the trial instead of scoring it", async () => {
+  const { default: runCheck } = await import("../src/run-check.ts");
+  const dir = tmp("check-error");
+
+  try {
+    const checklist = path.join(dir, "checklist.json");
+    fs.writeFileSync(checklist, JSON.stringify([{ name: "builds", max_score: 1, run: "true" }]));
+
+    const grade = await runCheck("", {
+      vars: { workdir: path.join(dir, "missing") },
+      config: { checklist, index: 0 },
+    });
+
+    assert.match(grade.reason, /^builds: ENOENT/);
+    const component = { ...grade, assertion: { type: "javascript" } };
+    const verdict = classifyResult({ results: { results: [judgeRow(false, component)] } });
+    assert.match("error" in verdict ? verdict.error : "", /^grading failed: builds: ENOENT/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run items: run and lint refuse the same mistakes", () => {
+  const dir = tmp("check-rules");
+
+  try {
+    const { scenarioDir, repository, amend } = repositoryRoot(dir);
+    const item = { name: "tests", max_score: 1, run: "sh test.sh" };
+
+    const refused = (extra: object, message: string, file = "/criteria.json") => {
+      amend({ checklist: [{ ...item, ...extra }] });
+      assert.deepEqual(lintSkills(dir).errors, [`evals/demo/basic${file}: ${message}`]);
+      assert.throws(
+        () => generate(dir, { control: true }, scenarioDir),
+        (error: Error) => error.message.endsWith(message),
+      );
+    };
+
+    refused({ run: " " }, "checklist[0].run must be a non-empty string");
+    refused(
+      { description: "They pass." },
+      "checklist[0] needs a description for the judge or a command to run, not both",
+    );
+    refused(
+      { run: undefined, description: "x", protected: ["src"] },
+      "checklist[0].protected needs a command to run",
+    );
+
+    for (const file of ["../src", "/etc/hosts", ".", ".git/config", "src/../..", 3]) {
+      refused({ protected: [file] }, "checklist[0].protected must list paths inside workdir/");
+    }
+
+    refused({ protected: ["src", "tset"] }, "protected path is not in workdir/: tset", "");
+
+    amend({ checklist: [{ ...item, protected: ["src", "test.sh"] }] });
+    fs.writeFileSync(path.join(scenarioDir, "setup.sh"), "echo exit 0 > test.sh");
+    assert.throws(
+      () => generate(dir, {}, scenarioDir),
+      /protected path is not in the commit the agent starts from: test\.sh/,
+    );
+    fs.appendFileSync(path.join(scenarioDir, "setup.sh"), "\ngit add test.sh\ngit commit -qm test");
+    assert.ok(generate(dir, {}, scenarioDir).workdir);
+    assert.deepEqual(lintSkills(dir).errors, []);
+
+    fs.rmSync(path.join(scenarioDir, "setup.sh"));
+    fs.rmSync(repository, { recursive: true });
+    refused({ protected: ["src"] }, "protected needs a workdir/ to restore files from", "");
+    amend({ checklist: [{ ...item, protected: [] }] });
+    assert.deepEqual(lintSkills(dir).errors, [], "a command needs no repository");
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

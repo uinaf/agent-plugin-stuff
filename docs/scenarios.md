@@ -90,12 +90,12 @@ itself (install, build, test, fetch a public page) are fair to require.
 ```
 
 `type` must be `weighted_checklist` and the checklist non-empty. Every item
-needs a non-empty `name` and `description` and a positive `max_score`. Weights
-are relative. `skillcheck lint` applies these checks and the `skill_use` and
-`install` rules below.
+needs a non-empty `name`, a positive `max_score`, and either a `description`
+for the judge or a [command to run](#run). Weights are relative. `skillcheck
+lint` applies these checks and the `skill_use` and `install` rules below.
 
-Each item becomes one `llm-rubric` assertion weighted by `max_score`, in an
-assert-set with threshold 0.7. A separate `skill-used` assertion must also
+Each item becomes one assertion weighted by `max_score`, in an assert-set with
+threshold 0.7, so no single item is a veto. A separate `skill-used` assertion must also
 pass, so good output without loading the skill still fails. A completed `skill`
 call counts as loading, and so does a read or a shell command that printed the
 installed `SKILL.md`. A load inside a subagent does not count.
@@ -104,6 +104,33 @@ Write descriptions a judge can check against the deliverable: an observable
 property. Weight the items that would make a reviewer reject the
 work. Name a specific tool or version only when the skill teaches it;
 otherwise grade the property the tool provides.
+
+### run
+
+Prefer a command where one can decide. It costs no judge call and gives the
+same answer every time:
+
+```json
+{
+  "name": "tests pass",
+  "max_score": 3,
+  "run": "node --test",
+  "protected": ["test", "package.json"]
+}
+```
+
+- Exit 0 scores the item in full. Any other exit, or more than 2 minutes,
+  scores 0. A command that could not start at all makes the run an ERROR.
+- Bash runs it in the workdir as the agent's user, without your keys,
+  while no agent of the run is running. The agent never sees the command.
+- Each command gets its own copy of the finished workdir, so it may change or
+  delete files. The installed skills are not in the copy.
+- `protected` lists files and directories to restore first, so an agent cannot
+  pass by editing the check. Files it added to a protected directory stay.
+- `$BASE` is the commit the agent started from. It and `protected` need a
+  [starting repository](#workdir).
+- To debug a command, run it in the finished workdir: it stays in the scratch
+  directory until the next run of the scenario.
 
 ### skill_use
 

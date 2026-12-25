@@ -2,7 +2,16 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentIds, giveToAgent, kill, killIn, privateEnv, removeDir, tempDir } from "./sandbox.ts";
+import {
+  agentIds,
+  agentTurn,
+  giveToAgent,
+  kill,
+  killIn,
+  privateEnv,
+  removeDir,
+  tempDir,
+} from "./sandbox.ts";
 
 export interface OpencodeOptions {
   role: "agent" | "judge";
@@ -33,6 +42,7 @@ interface Response {
   output?: string;
   error?: string;
   cost?: number;
+  latencyMs?: number;
   tokenUsage?: { prompt: number; completion: number; total: number; cached: number };
   metadata?: { toolCalls: Array<ToolCall>; usage: Usage };
 }
@@ -380,15 +390,18 @@ export default class OpencodeProvider {
         giveToAgent(tmp);
       }
 
-      return await this.run({
-        env: { ...provider.env, ...privateEnv(home, tmp) },
-        prompt: isAgent ? prompt : chatText(prompt),
-        roots: isAgent ? [base, tmp] : [],
-        secrets: provider.secrets,
-        signal: callOptions?.abortSignal,
-        timeout,
-        workdir,
-      });
+      const run = () =>
+        this.run({
+          env: { ...provider.env, ...privateEnv(home, tmp) },
+          prompt: isAgent ? prompt : chatText(prompt),
+          roots: isAgent ? [base, tmp] : [],
+          secrets: provider.secrets,
+          signal: callOptions?.abortSignal,
+          timeout,
+          workdir,
+        });
+
+      return await (isAgent ? agentTurn(run) : run());
     } finally {
       (isAgent ? [tmp] : [tmp, base]).forEach(removeDir);
     }
@@ -426,6 +439,7 @@ export default class OpencodeProvider {
       });
 
       const transcript = new Transcript();
+      const started = performance.now();
       let stdout = "";
       let stderr = "";
       let stopped: string | undefined;
@@ -507,6 +521,7 @@ export default class OpencodeProvider {
             ? {
                 output,
                 cost,
+                latencyMs: Math.round(performance.now() - started),
                 tokenUsage: {
                   prompt: input,
                   completion: usage.output,

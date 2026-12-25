@@ -170,7 +170,7 @@ test("opencodeVersion: read from the command, undefined when it is absent", () =
 });
 
 test("a run reports its answer, tool calls, cost and context use", async () => {
-  const result = await call(`
+  const { latencyMs, ...result } = await call(`
     text("I will read the skill.", "m1");
     tool("skill", { id: "demo" }, "body");
     tool("shell", { command: "false" }, "denied", "error");
@@ -180,6 +180,7 @@ test("a run reports its answer, tool calls, cost and context use", async () => {
     finish("stop", { input: 20, output: 30, cache: { read: 1000, write: 80 } }, 0.5);
   `);
 
+  assert.ok(latencyMs !== undefined && latencyMs > 0);
   assert.deepEqual(result, {
     output: "Rewrote the note.",
     cost: 0.75,

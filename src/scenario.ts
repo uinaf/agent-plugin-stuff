@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { OpencodeOptions } from "./opencode-provider.ts";
-import { createRepository, runSetup } from "./repository.ts";
+import { createRepository, recordStart, runSetup } from "./repository.ts";
 import { giveToAgent, openToAgent } from "./sandbox.ts";
 import { SKIPPED_DIRS } from "./transform.ts";
 
@@ -11,8 +11,10 @@ export const FILE_BLOCK = /^=+ FILE: (.+?) =+\n([\s\S]*?)\n=+ END FILE =+$/gm;
 
 export interface ChecklistItem {
   name: string;
-  description: string;
   max_score: number;
+  description?: string;
+  run?: string;
+  protected?: Array<string>;
 }
 
 export interface Criteria {
@@ -55,6 +57,7 @@ export interface RunPaths {
   transformPath: string;
   providerPath: string;
   skillEvidencePath: string;
+  runCheckPath: string;
 }
 
 export function locate(scenarioDir: string): Pick<Scenario, "skill" | "scenario" | "skillDir"> {
@@ -120,6 +123,44 @@ export function loadScenario(scenarioDir: string): Scenario {
   };
 }
 
+function assertItem(item: Partial<ChecklistItem> | null, label: string): void {
+  if (item?.run !== undefined && item.description !== undefined) {
+    throw new Error(`${label} needs a description for the judge or a command to run, not both`);
+  }
+
+  for (const key of ["name", item?.run === undefined ? "description" : "run"] as const) {
+    const value: unknown = item?.[key];
+
+    if (typeof value !== "string" || value.trim() === "") {
+      throw new Error(`${label}.${key} must be a non-empty string`);
+    }
+  }
+
+  if (!Number.isFinite(item?.max_score) || Number(item?.max_score) <= 0) {
+    throw new Error(`${label}.max_score must be a positive number`);
+  }
+
+  const files: unknown = item?.protected;
+
+  if (files === undefined) {
+    return;
+  }
+
+  if (item?.run === undefined) {
+    throw new Error(`${label}.protected needs a command to run`);
+  }
+
+  if (!Array.isArray(files) || files.some((file) => typeof file !== "string" || !isInside(file))) {
+    throw new Error(`${label}.protected must list paths inside workdir/`);
+  }
+}
+
+function isInside(file: string): boolean {
+  const [first] = path.posix.normalize(file).split("/");
+
+  return !["", ".", "..", ".git"].includes(first);
+}
+
 export function parseCriteria(
   scenarioDir: string,
   hidden: boolean,
@@ -155,17 +196,7 @@ export function parseCriteria(
   }
 
   for (const [i, item] of criteria.checklist.entries()) {
-    for (const key of ["name", "description"] as const) {
-      const value: unknown = item?.[key];
-
-      if (typeof value !== "string" || value.trim() === "") {
-        throw new Error(`checklist[${i}].${key} must be a non-empty string`);
-      }
-    }
-
-    if (!Number.isFinite(item.max_score) || item.max_score <= 0) {
-      throw new Error(`checklist[${i}].max_score must be a positive number`);
-    }
+    assertItem(item, `checklist[${i}]`);
   }
 
   if (hidden && (criteria.skill_use === "forbidden" || criteria.install !== undefined)) {
@@ -423,7 +454,17 @@ export function assertStart(s: Scenario): void {
       throw new Error("setup.sh needs a workdir/ to run in");
     }
 
+    if (protectedPaths(s).length > 0) {
+      throw new Error("protected needs a workdir/ to restore files from");
+    }
+
     return;
+  }
+
+  for (const file of s.setup === undefined ? protectedPaths(s) : []) {
+    if (!fs.existsSync(path.join(s.repository, file))) {
+      throw new Error(`protected path is not in workdir/: ${file}`);
+    }
   }
 
   for (const e of treeOf(s.repository)) {
@@ -435,6 +476,9 @@ export function assertStart(s: Scenario): void {
     assertFixture(e.file, skills);
   }
 }
+
+const protectedPaths = (s: Scenario): Array<string> =>
+  s.criteria.checklist.flatMap((item) => item.protected ?? []);
 
 const treeOf = (dir: string): Array<{ file: string; isLink: boolean }> =>
   fs.readdirSync(dir, { recursive: true, withFileTypes: true }).map((e) => ({
@@ -479,6 +523,8 @@ export function materialize(
         }
       }
     }
+
+    recordStart(workdir, protectedPaths(s));
   }
 
   const skillsRoot = path.dirname(s.skillDir);
@@ -550,6 +596,7 @@ export function buildConfig(
   paths: RunPaths,
   variant: Variant,
   judgeDir: string,
+  checklistPath: string,
 ): object {
   const skillUse = variant === "control" ? "optional" : (s.criteria.skill_use ?? "required");
   const provider = (config: OpencodeOptions) => ({ id: `file://${paths.providerPath}`, config });
@@ -592,9 +639,15 @@ export function buildConfig(
         {
           type: "assert-set",
           threshold: 0.7,
-          assert: s.criteria.checklist.map((item) => ({
-            type: "llm-rubric",
-            value: `${item.name}: ${item.description}`,
+          // SAFETY: promptfoo renders templates in what it gets, which would change a command such as "${#list}".
+          assert: s.criteria.checklist.map((item, index) => ({
+            ...(item.run === undefined
+              ? { type: "llm-rubric", value: `${item.name}: ${item.description}` }
+              : {
+                  type: "javascript",
+                  value: `file://${paths.runCheckPath}`,
+                  config: { checklist: checklistPath, index },
+                }),
             weight: item.max_score,
           })),
         },
@@ -642,10 +695,12 @@ export function generateRun(
   const judgeDir = path.join(runDir, "judge");
   fs.mkdirSync(judgeDir, { mode: 0o700 });
 
-  const config = buildConfig(s, trials, opts, paths, variant, judgeDir);
+  const checklistPath = path.join(runDir, "checklist.json");
+  const config = buildConfig(s, trials, opts, paths, variant, judgeDir, checklistPath);
   const configPath = path.join(runDir, "promptfooconfig.json");
-  // SAFETY: the config carries the grading criteria; the agent must never read it.
+  // SAFETY: both carry the grading criteria; the agent must never read them.
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { mode: 0o600 });
+  fs.writeFileSync(checklistPath, JSON.stringify(s.criteria.checklist), { mode: 0o600 });
 
   return { name, configPath, skill: s.skill, scenario: s.scenario, variant };
 }

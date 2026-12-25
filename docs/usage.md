@@ -201,7 +201,7 @@ It prints one row per skill and agent, then each noisy scenario.
 - Rows for scenarios no longer in the tree are dropped, unless the root has no
   skills tree.
 - Non-result files and ungraded transport errors are skipped with a warning. A
-  rubric item whose judge call failed errors the trial. If a skipped file
+  checklist item that could not be graded errors the trial. If a skipped file
   matches an existing scorecard row, `summarize` fails and leaves the scorecard
   unchanged, so an errored rerun cannot carry forward its old score.
 

@@ -358,12 +358,12 @@ function classifyRow(raw: unknown, stats: Stats | undefined): Trial | { error: s
     ? (checklist.componentResults as Array<Component | null>)
     : [];
 
-  const judgeError = items.find((c) => c?.metadata?.graderError === true);
+  const gradingError = items.find((c) => c?.metadata?.graderError === true);
 
-  if (judgeError) {
-    const reason = typeof judgeError.reason === "string" ? judgeError.reason.trim() : "";
+  if (gradingError) {
+    const reason = typeof gradingError.reason === "string" ? gradingError.reason.trim() : "";
 
-    return { error: `judge call failed${reason ? `: ${reason.slice(0, 300)}` : ""}` };
+    return { error: `grading failed${reason ? `: ${reason.slice(0, 300)}` : ""}` };
   }
 
   return { score: checklist.score, pass: res.success, skillUsed: skillUsed.score >= 1 };
@@ -495,6 +495,7 @@ function runScenario(
     transformPath: path.join(here, `transform${selfExt}`),
     providerPath: path.join(here, `opencode-provider${selfExt}`),
     skillEvidencePath: path.join(here, `skill-evidence${selfExt}`),
+    runCheckPath: path.join(here, `run-check${selfExt}`),
   });
 
   fs.mkdirSync(dirs.results, { recursive: true });

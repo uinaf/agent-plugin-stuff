@@ -816,6 +816,7 @@ test("generateRun: agent and judge run on OpenCode, and only the agent gets the 
         transformPath: path.join(src, "transform.ts"),
         providerPath: path.join(src, "opencode-provider.ts"),
         skillEvidencePath: path.join(src, "skill-evidence.ts"),
+        runCheckPath: path.join(src, "run-check.ts"),
       },
     );
 

@@ -147,3 +147,40 @@ export function killIn(dirs: Array<string>, ids: UserIds): void {
     found.forEach(kill);
   }
 }
+
+const agents = new Set<Promise<void>>();
+const checks = new Set<Promise<void>>();
+
+async function takeTurn<T>(
+  own: Set<Promise<void>>,
+  others: Array<Set<Promise<void>>>,
+  work: () => Promise<T>,
+): Promise<T> {
+  const busy = () => others.flatMap((set) => [...set]);
+
+  while (busy().length > 0) {
+    await Promise.race(busy());
+  }
+
+  const result = work();
+
+  const done = result.then(
+    () => undefined,
+    () => undefined,
+  );
+
+  own.add(done);
+
+  try {
+    return await result;
+  } finally {
+    own.delete(done);
+  }
+}
+
+// SAFETY: trials share one user, so no agent may be running while a hidden check is: it could read the command or its files.
+export const agentTurn = <T>(work: () => Promise<T>): Promise<T> =>
+  takeTurn(agents, [checks], work);
+
+export const checkTurn = <T>(work: () => Promise<T>): Promise<T> =>
+  takeTurn(checks, [agents, checks], work);

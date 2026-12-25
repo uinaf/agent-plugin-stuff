@@ -101,6 +101,7 @@ export default defineConfig({
       "src/transform.ts",
       "src/opencode-provider.ts",
       "src/skill-evidence.ts",
+      "src/run-check.ts",
     ],
     unbundle: true,
     platform: "node",
