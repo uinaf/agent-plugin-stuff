@@ -190,6 +190,7 @@ function writeMeta(dir: string, name: string, meta: object = {}): void {
       scenario,
       agent: AGENT,
       variant: "auto",
+      skill_use: "required",
       judge: JUDGE,
       trials: 1,
       isolated: false,
@@ -518,6 +519,7 @@ function entry(skill: string, scenario: string, score: number, sha = "sha1"): Sc
     scenario,
     agent: AGENT,
     variant: "auto",
+    skill_use: "required",
     skills_tree_sha: sha,
     trials: 1,
     pass,
@@ -831,7 +833,12 @@ test("generateRun: agent and judge run on OpenCode, and only the agent gets the 
     );
 
     assert.match(name, /^demo--basic--mock-agent-model-high--auto--/);
-    assert.deepEqual(identity, { skill: "demo", scenario: "basic", variant: "auto" });
+    assert.deepEqual(identity, {
+      skill: "demo",
+      scenario: "basic",
+      variant: "auto",
+      skill_use: "required",
+    });
 
     const runDir = path.dirname(configPath);
     const workdir = path.join(runDir, "trial-1", "workdir");

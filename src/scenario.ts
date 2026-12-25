@@ -16,10 +16,12 @@ export interface ChecklistItem {
   protected?: Array<string>;
 }
 
+export type SkillUse = "required" | "optional" | "forbidden";
+
 export interface Criteria {
   type: string;
   context?: string;
-  skill_use?: "required" | "optional" | "forbidden";
+  skill_use?: SkillUse;
   install?: Array<string> | "all";
   checklist: Array<ChecklistItem>;
 }
@@ -691,7 +693,14 @@ export function generateRun(
   scenarioDir: string,
   opts: RunOptions,
   paths: RunPaths,
-): { name: string; configPath: string; skill: string; scenario: string; variant: Variant } {
+): {
+  name: string;
+  configPath: string;
+  skill: string;
+  scenario: string;
+  variant: Variant;
+  skill_use: SkillUse;
+} {
   const s = loadScenario(scenarioDir);
   const variant = variantFor(scenarioDir, opts);
   const name = runNameFor(scenarioDir, opts.agent, variant);
@@ -715,5 +724,12 @@ export function generateRun(
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { mode: 0o600 });
   fs.writeFileSync(checklistPath, JSON.stringify(s.criteria.checklist), { mode: 0o600 });
 
-  return { name, configPath, skill: s.skill, scenario: s.scenario, variant };
+  return {
+    name,
+    configPath,
+    skill: s.skill,
+    scenario: s.scenario,
+    variant,
+    skill_use: s.criteria.skill_use ?? "required",
+  };
 }

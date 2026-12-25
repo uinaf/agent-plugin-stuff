@@ -17,7 +17,7 @@ import {
   skipReason,
   variantFor,
 } from "./scenario.ts";
-import type { RunOptions, Variant } from "./scenario.ts";
+import type { RunOptions, SkillUse, Variant } from "./scenario.ts";
 import { isIsolated } from "./sandbox.ts";
 
 const here = import.meta.dirname;
@@ -517,13 +517,17 @@ function runScenario(
   const dirs = stateDirs(root);
   ensurePrivateDir(dirs.scratch);
 
-  const { name, configPath, ...scenario } = generateRun(path.resolve(scenarioDir), opts, {
-    scratchDir: dirs.scratch,
-    transformPath: path.join(here, `transform${selfExt}`),
-    providerPath: path.join(here, `opencode-provider${selfExt}`),
-    skillEvidencePath: path.join(here, `skill-evidence${selfExt}`),
-    runCheckPath: path.join(here, `run-check${selfExt}`),
-  });
+  const { name, configPath, skill_use, ...scenario } = generateRun(
+    path.resolve(scenarioDir),
+    opts,
+    {
+      scratchDir: dirs.scratch,
+      transformPath: path.join(here, `transform${selfExt}`),
+      providerPath: path.join(here, `opencode-provider${selfExt}`),
+      skillEvidencePath: path.join(here, `skill-evidence${selfExt}`),
+      runCheckPath: path.join(here, `run-check${selfExt}`),
+    },
+  );
 
   fs.mkdirSync(dirs.results, { recursive: true });
   const resultPath = path.join(dirs.results, `${name}.json`);
@@ -585,6 +589,7 @@ function runScenario(
         skills_tree_sha: sha,
         clean_source: revision === sha && cleanRevision(root) === sha,
         ...identity,
+        skill_use,
         ...runConfigOf(opts),
         aggregate: outcome.stats,
         ran_at: new Date().toISOString(),
@@ -771,7 +776,13 @@ function cmdSweep(argv: Array<string>): void {
   process.exit(errored > 0 ? 2 : failed > 0 ? 1 : 0);
 }
 
-const VARIANTS: ReadonlyArray<unknown> = ["control", "named", "auto"] satisfies Array<Variant>;
+const VARIANTS: ReadonlyArray<Variant> = ["control", "named", "auto"];
+
+const SKILL_USES: ReadonlyArray<unknown> = [
+  "required",
+  "optional",
+  "forbidden",
+] satisfies Array<SkillUse>;
 
 interface Identity {
   skill: string;
@@ -781,12 +792,14 @@ interface Identity {
 }
 
 interface Meta extends Identity, RunConfig {
+  skill_use: SkillUse;
   skills_tree_sha: string;
   clean_source: boolean;
   opencode_version: string;
 }
 
 export interface ScorecardEntry extends Identity, TrialStats, RunConfig {
+  skill_use: SkillUse;
   skills_tree_sha: string;
   opencode_version: string;
   latency_ms: number;
@@ -805,7 +818,7 @@ function isIdentity(value: unknown): value is Identity {
     typeof v?.skill === "string" &&
     typeof v.scenario === "string" &&
     typeof v.agent === "string" &&
-    VARIANTS.includes(v.variant)
+    (VARIANTS as ReadonlyArray<unknown>).includes(v.variant)
   );
 }
 
@@ -817,6 +830,7 @@ function readMeta(file: string): Meta | undefined {
     typeof v?.judge === "string" &&
     typeof v.trials === "number" &&
     typeof v.isolated === "boolean" &&
+    SKILL_USES.includes(v.skill_use) &&
     typeof v.skills_tree_sha === "string"
     ? (value as Meta)
     : undefined;
@@ -902,6 +916,7 @@ export function reduceResults(
       scenario: meta.scenario,
       agent: meta.agent,
       variant: meta.variant,
+      skill_use: meta.skill_use,
       skills_tree_sha: meta.skills_tree_sha,
       ...aggregateTrials(verdict.trials),
       judge: meta.judge,
@@ -1074,8 +1089,7 @@ function cmdSummarize(argv: Array<string>): void {
   console.log(`\n${formatSkillTable(summarizeSkills(merged.entries))}`);
 
   for (const e of merged.entries.filter((x) => x.noisy)) {
-    const tag = e.variant === "control" ? ", control" : "";
-    console.log(`NOISY ${e.skill}/${e.scenario} (${e.agent}${tag}) ${formatStats(e)}`);
+    console.log(`NOISY ${e.skill}/${e.scenario} (${e.agent}, ${e.variant}) ${formatStats(e)}`);
   }
 
   for (const s of summarizeSkills(merged.entries)) {
@@ -1088,81 +1102,114 @@ function cmdSummarize(argv: Array<string>): void {
 export interface SkillSummary {
   skill: string;
   agent: string;
-  scenarios: number;
-  pass_all: number;
-  pass_rate: number;
-  score: number;
-  noisy: Array<string>;
-  control_score: number | null;
-  lift: number | null;
+  results: number;
+  passing: number;
+  compared: number;
+  score: Partial<Record<Variant, number>>;
+  peak: Partial<Record<Variant, number>>;
+  load_rate: number | null;
+  redundant_load_rate: number | null;
+  noisy: number;
   no_lift: Array<string>;
 }
 
-const mean4 = (xs: Array<number>) => round4(xs.reduce((a, b) => a + b, 0) / xs.length);
+const meanOf = (rows: Array<ScorecardEntry>, of: (row: ScorecardEntry) => number): number | null =>
+  rows.length === 0 ? null : round4(rows.reduce((sum, row) => sum + of(row), 0) / rows.length);
+
+function summarizeSkill(rows: Array<ScorecardEntry>): SkillSummary {
+  const [{ skill, agent }] = rows;
+  const withSkill = rows.filter((e) => e.variant !== "control");
+  const nearMisses = withSkill.filter((e) => e.skill_use === "forbidden");
+  const work = rows.filter((e) => e.skill_use !== "forbidden");
+  const variants = VARIANTS.filter((v) => work.some((e) => e.variant === v));
+
+  const has = (scenario: string, variant: Variant) =>
+    work.some((e) => e.scenario === scenario && e.variant === variant);
+
+  const shared = work.filter((e) => variants.every((v) => has(e.scenario, v)));
+
+  const perVariant = (of: (row: ScorecardEntry) => number): Partial<Record<Variant, number>> =>
+    Object.fromEntries(
+      variants.flatMap((v) => {
+        const mean = meanOf(
+          shared.filter((e) => e.variant === v),
+          of,
+        );
+
+        return mean === null ? [] : [[v, mean]];
+      }),
+    );
+
+  return {
+    skill,
+    agent,
+    results: withSkill.length,
+    passing: withSkill.filter((e) => e.pass).length,
+    compared: new Set(shared.map((e) => e.scenario)).size,
+    score: perVariant((e) => e.score),
+    peak: perVariant((e) => e.tokens.peak_step_input),
+    load_rate: meanOf(
+      work.filter((e) => e.variant === "auto" && e.skill_use === "required"),
+      (e) => e.skill_used_rate,
+    ),
+    redundant_load_rate: meanOf(nearMisses, (e) => e.skill_used_rate),
+    noisy: withSkill.filter((e) => e.noisy).length,
+    no_lift: work.flatMap((e) =>
+      e.variant === "control" && e.pass && (has(e.scenario, "named") || has(e.scenario, "auto"))
+        ? [e.scenario]
+        : [],
+    ),
+  };
+}
 
 export function summarizeSkills(entries: Array<ScorecardEntry>): Array<SkillSummary> {
   const groups = new Map<string, Array<ScorecardEntry>>();
-  const controls = new Map<string, ScorecardEntry>();
 
   for (const e of entries) {
     const key = `${e.skill}\0${e.agent}`;
-
-    if (e.variant === "control") {
-      controls.set(`${key}\0${e.scenario}`, e);
-    } else {
-      groups.set(key, [...(groups.get(key) ?? []), e]);
-    }
+    groups.set(key, [...(groups.get(key) ?? []), e]);
   }
 
-  return [...groups.entries()].map(([key, rows]) => {
-    const paired = rows.flatMap((r) => {
-      const c = controls.get(`${key}\0${r.scenario}`);
-
-      return c === undefined ? [] : [{ skill: r, control: c }];
-    });
-
-    const controlScore = paired.length === 0 ? null : mean4(paired.map((p) => p.control.score));
-
-    return {
-      skill: rows[0].skill,
-      agent: rows[0].agent,
-      scenarios: rows.length,
-      pass_all: rows.filter((r) => r.pass).length,
-      pass_rate: mean4(rows.map((r) => r.pass_rate)),
-      score: mean4(rows.map((r) => r.score)),
-      noisy: rows.filter((r) => r.noisy).map((r) => r.scenario),
-      control_score: controlScore,
-      lift:
-        controlScore === null
-          ? null
-          : round4(mean4(paired.map((p) => p.skill.score)) - controlScore),
-      no_lift: paired.filter((p) => p.control.pass).map((p) => p.skill.scenario),
-    };
-  });
+  return [...groups.values()].map(summarizeSkill);
 }
 
-function formatSkillTable(rows: Array<SkillSummary>): string {
-  const table = [
-    ["skill", "agent", "scenarios", "pass^k", "pass rate", "score", "noisy", "control", "lift"],
-    ...rows.map((r) => [
-      r.skill,
-      r.agent,
-      String(r.scenarios),
-      `${r.pass_all}/${r.scenarios}`,
-      r.pass_rate.toFixed(2),
-      r.score.toFixed(2),
-      String(r.noisy.length),
-      r.control_score === null ? "-" : r.control_score.toFixed(2),
-      r.lift === null ? "-" : `${r.lift >= 0 ? "+" : ""}${r.lift.toFixed(2)}`,
+const rate = (value: number | null | undefined): string => value?.toFixed(2) ?? "-";
+
+export function formatSkillTable(rows: Array<SkillSummary>): string {
+  const ran = VARIANTS.filter((v) => rows.some((r) => r.score[v] !== undefined));
+
+  const columns: Array<[group: string, name: string, cell: (row: SkillSummary) => string]> = [
+    ["", "skill", (r) => r.skill],
+    ["", "agent", (r) => r.agent],
+    ["", "pass^k", (r) => `${r.passing}/${r.results}`],
+    ["", "compared", (r) => String(r.compared)],
+    ...ran.map((v, i): (typeof columns)[number] => [
+      i === 0 ? "score" : "",
+      v,
+      (r) => rate(r.score[v]),
     ]),
+    ...ran.map((v, i): (typeof columns)[number] => [
+      i === 0 ? "peak context" : "",
+      v,
+      (r) => String(r.peak[v] === undefined ? "-" : Math.round(r.peak[v])),
+    ]),
+    ["", "loaded", (r) => rate(r.load_rate)],
+    ["", "redundant", (r) => rate(r.redundant_load_rate)],
+    ["", "noisy", (r) => String(r.noisy)],
   ];
 
-  const widths = table[0].map((_, i) => Math.max(...table.map((row) => row[i].length)));
+  const table = [
+    columns.map(([group]) => group),
+    columns.map(([, name]) => name),
+    ...rows.map((r) => columns.map(([, , cell]) => cell(r))),
+  ];
+
+  const widths = columns.map((_, i) => Math.max(...table.map((line) => line[i].length)));
 
   return table
-    .map((row) =>
-      row
-        .map((c, i) => c.padEnd(widths[i]))
+    .map((line) =>
+      line
+        .map((cell, i) => cell.padEnd(widths[i]))
         .join("  ")
         .trimEnd(),
     )

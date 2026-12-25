@@ -175,10 +175,9 @@ gains.
 `--control` runs a scenario without the skill: nothing is installed, a hidden
 skill's explicit invocation is dropped from the task, and `skill-used` never
 fails. The result has `variant: "control"`;
-`sweep --control` covers every scenario. `summarize` adds the mean
-control score and the lift (skill score minus control score) per skill. A
-scenario whose control passes every trial prints `NO LIFT`: it does not test
-the skill.
+`sweep --control` covers every scenario. `summarize` puts it beside the other
+variants. A scenario whose control passes every trial prints `NO LIFT`: it does
+not test the skill.
 
 ## Sweep
 
@@ -211,7 +210,21 @@ skillcheck summarize [--allow-mixed]
 Reduces `<root>/.agent-plugin-stuff/results/*.json` into
 `<root>/.agent-plugin-stuff/scorecards/<UTC-date>.json`, one entry per scenario with
 the [trial aggregate](#trials), run configuration, and [measures](#measures).
-It prints one row per skill and agent, then each noisy scenario.
+It prints one row per skill and agent, then each noisy scenario:
+
+```text
+                                                         score                 peak context
+skill  agent                           pass^k  compared  control  named  auto  control       named  auto   loaded  redundant  noisy
+wat    gateway/claude-opus-5-6#medium  10/12   5         0.61     0.94   0.88  11800         16100  14900  0.80    0.10       1
+```
+
+| Column         | Meaning                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `pass^k`       | Results with the skill, near misses included, that passed every trial                                       |
+| `compared`     | Scenarios that ran in every variant shown for this row. `score` and `peak context` are their means          |
+| `peak context` | Mean of `tokens.peak_step_input`                                                                            |
+| `loaded`       | How often `auto` loaded the skill where it was required                                                     |
+| `redundant`    | How often `auto` loaded it on a [near miss](scenarios.md#trigger-scenarios). Near misses are not `compared` |
 
 - An existing scorecard for today merges on `(skill, scenario, agent, variant)`; this
   run's entries win. A same-date file that cannot be parsed stops the write.
@@ -255,6 +268,7 @@ Each successful run writes a `<name>.meta.json` sidecar next to its result:
   "skill": "<skill directory name>",
   "scenario": "<scenario directory name>",
   "variant": "auto",
+  "skill_use": "required",
   "agent": "gateway/claude-opus-5-6#medium",
   "judge": "gateway/claude-opus-5-6#medium",
   "trials": 3,

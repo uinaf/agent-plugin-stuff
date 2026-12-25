@@ -7,6 +7,7 @@ import { test } from "vite-plus/test";
 import {
   aggregateTrials,
   classifyResult,
+  formatSkillTable,
   formatStats,
   liveScenarios,
   parseArgs,
@@ -235,6 +236,7 @@ test("reduceResults: a k-trial result becomes one row of means per trial", () =>
         scenario: "basic",
         agent: AGENT,
         variant: "auto",
+        skill_use: "required",
         judge: JUDGE,
         trials: 3,
         isolated: true,
@@ -247,6 +249,7 @@ test("reduceResults: a k-trial result becomes one row of means per trial", () =>
       scenario: "basic",
       agent: AGENT,
       variant: "auto",
+      skill_use: "required",
       skills_tree_sha: "sha1",
       trials: 3,
       pass: false,
@@ -281,69 +284,100 @@ test("reduceResults: a k-trial result becomes one row of means per trial", () =>
   }
 });
 
-test("summarizeSkills: one row per skill and agent", () => {
-  const base = aggregateTrials([{ score: 0.9, pass: true, skillUsed: true }]);
+const scored = (
+  scenario: string,
+  variant: Variant,
+  score: number,
+  peak: number,
+  over: Partial<ScorecardEntry> = {},
+): ScorecardEntry => ({
+  skill: "a",
+  scenario,
+  agent: AGENT,
+  variant,
+  skill_use: "required",
+  skills_tree_sha: "sha1",
+  ...aggregateTrials([{ score, pass: score >= 0.7, skillUsed: variant !== "control" }]),
+  judge: JUDGE,
+  isolated: false,
+  opencode_version: "2.6.7",
+  latency_ms: 0,
+  steps: 1,
+  tool_calls: 0,
+  skills_loaded: {},
+  tokens: {
+    first_step_input: 0,
+    peak_step_input: peak,
+    fresh_input: 0,
+    cache_write: 0,
+    cache_read: 0,
+    output: 0,
+  },
+  judge_tokens: 0,
+  cost: 0,
+  ...over,
+});
 
-  const e = (skill: string, scenario: string, over: Partial<ScorecardEntry>): ScorecardEntry => ({
-    skill,
-    scenario,
-    agent: AGENT,
-    variant: "auto",
-    skills_tree_sha: "sha1",
-    ...base,
-    judge: JUDGE,
-    isolated: false,
-    opencode_version: "2.6.7",
-    latency_ms: 0,
-    steps: 1,
-    tool_calls: 0,
-    skills_loaded: {},
-    tokens: {
-      first_step_input: 0,
-      peak_step_input: 0,
-      fresh_input: 0,
-      cache_write: 0,
-      cache_read: 0,
-      output: 0,
+test("summarizeSkills: variants side by side over the scenarios they share", () => {
+  const near = { skill_use: "forbidden" } as const;
+
+  const rows = summarizeSkills([
+    scored("one", "control", 0.4, 9000),
+    scored("one", "named", 0.9, 15_000),
+    scored("one", "auto", 0.8, 14_000),
+    scored("two", "control", 0.8, 11_000),
+    scored("two", "named", 1, 17_000),
+    scored("two", "auto", 0.6, 11_001, { skill_used_rate: 0, noisy: true }),
+    scored("only-auto", "auto", 0.1, 90_000),
+    scored("elsewhere", "auto", 0.9, 90_000, { skill_use: "optional", skill_used_rate: 0 }),
+    scored("near", "control", 0.9, 90_000, near),
+    scored("near", "auto", 0.9, 90_000, { ...near, skill_used_rate: 0.3333 }),
+    scored("near-2", "auto", 0.9, 90_000, { ...near, skill_used_rate: 0 }),
+    scored("one", "auto", 0.9, 12_000, { agent: "mock/other" }),
+  ]);
+
+  assert.deepEqual(rows, [
+    {
+      skill: "a",
+      agent: AGENT,
+      results: 8,
+      passing: 6,
+      compared: 2,
+      score: { control: 0.6, named: 0.95, auto: 0.7 },
+      peak: { control: 10_000, named: 16_000, auto: 12_500.5 },
+      load_rate: 0.6667,
+      redundant_load_rate: 0.1667,
+      noisy: 1,
+      no_lift: ["two"],
     },
-    judge_tokens: 0,
-    cost: 0,
-    ...over,
-  });
+    {
+      skill: "a",
+      agent: "mock/other",
+      results: 1,
+      passing: 1,
+      compared: 1,
+      score: { auto: 0.9 },
+      peak: { auto: 12_000 },
+      load_rate: 1,
+      redundant_load_rate: null,
+      noisy: 0,
+      no_lift: [],
+    },
+  ]);
 
-  assert.deepEqual(
-    summarizeSkills([
-      e("a", "one", { pass: true, pass_rate: 1, score: 0.9 }),
-      e("a", "two", { pass: false, pass_rate: 0.3333, score: 0.5, noisy: true }),
-      e("a", "one", { agent: "mock/other", pass: false, pass_rate: 0, score: 0.2 }),
-    ]),
-    [
-      {
-        skill: "a",
-        agent: AGENT,
-        scenarios: 2,
-        pass_all: 1,
-        pass_rate: 0.6667,
-        score: 0.7,
-        noisy: ["two"],
-        control_score: null,
-        lift: null,
-        no_lift: [],
-      },
-      {
-        skill: "a",
-        agent: "mock/other",
-        scenarios: 1,
-        pass_all: 0,
-        pass_rate: 0,
-        score: 0.2,
-        noisy: [],
-        control_score: null,
-        lift: null,
-        no_lift: [],
-      },
-    ],
+  assert.equal(
+    formatSkillTable(rows),
+    `
+                                                score                 peak context
+skill  agent                  pass^k  compared  control  named  auto  control       named  auto   loaded  redundant  noisy
+a      mock/agent-model#high  6/8     2         0.60     0.95   0.70  10000         16000  12501  0.67    0.17       1
+a      mock/other             1/1     1         -        -      0.90  -             -      12000  1.00    -          0`.slice(
+      1,
+    ),
   );
+
+  const apart = summarizeSkills([scored("one", "control", 0.4, 1), scored("two", "auto", 0.9, 1)]);
+  assert.deepEqual([apart[0].compared, apart[0].score], [0, {}], "nothing shared, no comparison");
 });
 
 const runOpts = (...argv: Array<string>) =>
@@ -548,6 +582,7 @@ function writeGraded(
       scenario: scenarioName,
       agent,
       variant: "auto",
+      skill_use: "required",
       judge,
       trials,
       isolated: false,
@@ -577,15 +612,18 @@ test("summarize: refuses to mix judge or trials within one agent, not across age
 
     const allowed = runCli(["summarize", "--root", root, "--allow-mixed"]);
     assert.equal(allowed.rc, 0, allowed.stderr);
-    assert.match(allowed.stdout, /demo\s+mock\/agent-model#high\s+2\s+2\/2\s+1\.00\s+0\.90\s+0/);
+    assert.match(
+      allowed.stdout,
+      /demo\s+mock\/agent-model#high\s+2\/2\s+2\s+0\.90\s+0\s+1\.00\s+-\s+0/,
+    );
 
     writeGraded(results, "demo--two", { trials: 3 });
     writeGraded(results, "demo--two--other", { agent: "mock/other", judge: `${JUDGE}#low` });
     const [card] = fs.readdirSync(scorecards);
     const across = runCli(["summarize", "--root", root]);
     assert.equal(across.rc, 0, across.stderr);
-    assert.match(across.stdout, /demo\s+mock\/agent-model#high\s+2\s/);
-    assert.match(across.stdout, /demo\s+mock\/other\s+1\s/);
+    assert.match(across.stdout, /demo\s+mock\/agent-model#high\s+2\/2\s/);
+    assert.match(across.stdout, /demo\s+mock\/other\s+1\/1\s/);
 
     const existing = JSON.parse(fs.readFileSync(path.join(scorecards, card), "utf8"));
     existing.scenarios.push({ ...existing.scenarios[0], scenario: "three", trials: 1 });
@@ -1011,56 +1049,6 @@ test("invocation: either kind of skill can be named in the prompt or left to be 
         );
       }
     }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("control: rows pair with their skill rows into lift and no-lift scenarios", () => {
-  const dir = tmp("control-reduce");
-
-  try {
-    const write = (name: string, scenario: string, variant: Variant, score: number) => {
-      fs.writeFileSync(
-        path.join(dir, `${name}.json`),
-        JSON.stringify({ results: { results: [{ ...row(score, true), success: score >= 0.7 }] } }),
-      );
-      fs.writeFileSync(
-        path.join(dir, `${name}.meta.json`),
-        JSON.stringify({
-          skills_tree_sha: "sha1",
-          skill: "demo",
-          scenario,
-          agent: AGENT,
-          variant,
-          judge: JUDGE,
-          trials: 1,
-          isolated: false,
-        }),
-      );
-    };
-
-    write("demo--a", "a", "auto", 0.9);
-    write("demo--a--control", "a", "control", 0.4);
-    write("demo--b", "b", "named", 0.95);
-    write("demo--b--control", "b", "control", 0.85);
-    write("demo--c", "c", "auto", 0.8);
-    const { entries } = reduceResults(dir, false);
-    assert.deepEqual(
-      entries.map((e) => [e.scenario, e.variant]),
-      [
-        ["a", "control"],
-        ["a", "auto"],
-        ["b", "control"],
-        ["b", "named"],
-        ["c", "auto"],
-      ],
-    );
-    const [s] = summarizeSkills(entries);
-    assert.equal(s.scenarios, 3, "control rows are not scenarios");
-    assert.equal(s.control_score, 0.625);
-    assert.equal(s.lift, 0.3, "paired scenarios only: (0.9 + 0.95) / 2 - 0.625");
-    assert.deepEqual(s.no_lift, ["b"], "b's control passes every trial");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
