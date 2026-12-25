@@ -190,7 +190,8 @@ skillcheck sweep --agent ... --judge ... --all   # rerun everything
 Runs every scenario under `<root>/evals/*/*` and `<root>/cli/*/evals/*/*`
 sequentially. Exit 2 if anything errored, 1 if
 anything failed, else 0. Reused grades count toward the totals and exit code.
-Use `--all` to replace them.
+Use `--all` to replace them. [Near misses](scenarios.md#trigger-scenarios) that a
+`named` sweep cannot answer are skipped and counted apart.
 
 - A scenario is skipped only when its completed result used the same agent,
   judge, trial count and isolation.

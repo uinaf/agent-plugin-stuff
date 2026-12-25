@@ -146,12 +146,17 @@ A trigger scenario measures whether a natural prompt loads this skill when
 adjacent skills compete for it. `"install"` names other skills under the same
 root to install beside it, or `"all"` installs every model-invocable one.
 Alternatives must be real directories, not symlinks. A hidden skill is never an
-alternative and cannot be the skill under test.
+alternative.
 
 - Positive: `"required"` with the alternatives installed. It fails when the
   agent routes elsewhere or loads nothing.
 - Near miss: `"forbidden"` on a prompt that belongs to a neighbor or to no
   skill. The skill-used rate counts the misfires.
+
+Such a scenario means something only when the model chooses, so it runs only as
+`auto`. A `named` run or sweep skips it with a message and records nothing. That
+is the default for a [hidden skill](#hidden-skills): pass `--invocation auto` to
+run its near misses.
 
 Keep the checklist on the outcome the right lane should produce, so a near
 miss that loads nothing but does the work badly still fails. A control run of

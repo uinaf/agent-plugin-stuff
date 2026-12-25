@@ -14,6 +14,7 @@ import {
   resolvePackageDir,
   runNameFor,
   scenarioDirs,
+  skipReason,
   variantFor,
 } from "./scenario.ts";
 import type { RunOptions, Variant } from "./scenario.ts";
@@ -660,6 +661,14 @@ function cmdRun(argv: Array<string>): void {
 
   const opts = runOptions(flags);
   const opencode = preflight(opts);
+  const variant = variantFor(positional[0], opts);
+  const skip = skipReason(positional[0], variant);
+
+  if (skip !== undefined) {
+    console.error(`SKIP ${runNameFor(positional[0], opts.agent, variant)}: ${skip}`);
+    process.exit(2);
+  }
+
   warnHostRun();
   const o = runScenario(positional[0], opts, resolveRoot(flags), opencode);
 
@@ -692,10 +701,20 @@ function cmdSweep(argv: Array<string>): void {
   let passed = 0,
     failed = 0,
     errored = 0,
+    reused = 0,
     skipped = 0;
 
   for (const dir of discoverScenarios(root)) {
-    const name = runNameFor(dir, opts.agent, variantFor(dir, opts));
+    const variant = variantFor(dir, opts);
+    const name = runNameFor(dir, opts.agent, variant);
+    const skip = skipReason(dir, variant);
+
+    if (skip !== undefined) {
+      skipped++;
+      console.log(`SKIP  ${name} (${skip})`);
+      continue;
+    }
+
     const resultPath = path.join(resultsDir, `${name}.json`);
 
     if (!all && fs.existsSync(resultPath) && !fs.existsSync(attemptPath(resultPath))) {
@@ -720,7 +739,7 @@ function cmdSweep(argv: Array<string>): void {
           failed++;
         }
 
-        skipped++;
+        reused++;
         console.log(`SKIP  ${name} (cached ${stats.pass ? "PASS" : "FAIL"}; use --all to rerun)`);
         continue;
       }
@@ -747,7 +766,7 @@ function cmdSweep(argv: Array<string>): void {
   }
 
   console.log(
-    `\nsweep: ${passed} passed, ${failed} failed, ${errored} errored (${skipped} reused)`,
+    `\nsweep: ${passed} passed, ${failed} failed, ${errored} errored (${reused} reused), ${skipped} skipped`,
   );
   process.exit(errored > 0 ? 2 : failed > 0 ? 1 : 0);
 }

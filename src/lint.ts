@@ -3,7 +3,6 @@ import path from "node:path";
 import {
   assertStart,
   FILE_BLOCK,
-  isHiddenSkill,
   loadScenario,
   locate,
   MISPLACED_EVALS,
@@ -174,13 +173,12 @@ function lintEvals(skills: Array<string>, root: string, errors: Array<string>): 
     }
 
     const skillMd = path.join(skillDir, "SKILL.md");
-    const hidden = fs.existsSync(skillMd) && isHiddenSkill(fs.readFileSync(skillMd, "utf8"));
     const criteria = path.join(dir, "criteria.json");
     const file = path.join(dir, "task.md");
 
     const valid =
       fs.existsSync(criteria) &&
-      passes(path.relative(root, criteria), errors, () => parseCriteria(dir, hidden));
+      passes(path.relative(root, criteria), errors, () => parseCriteria(dir));
 
     if (!fs.existsSync(file)) {
       continue;

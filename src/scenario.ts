@@ -89,11 +89,10 @@ export function scenarioDirs(root: string): Array<string> {
 export function loadScenario(scenarioDir: string): Scenario {
   const { skill, scenario, skillDir } = locate(scenarioDir);
   const taskMd = fs.readFileSync(path.join(scenarioDir, "task.md"), "utf8");
-  const hidden = isHiddenSkill(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"));
   let parsed: { criteria: Criteria; alternatives: Array<string> };
 
   try {
-    parsed = parseCriteria(scenarioDir, hidden);
+    parsed = parseCriteria(scenarioDir);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`${path.join(scenarioDir, "criteria.json")}: ${message}`, { cause: error });
@@ -163,10 +162,10 @@ function isInside(file: string): boolean {
   return !["", ".", "..", ".git"].includes(first);
 }
 
-export function parseCriteria(
-  scenarioDir: string,
-  hidden: boolean,
-): { criteria: Criteria; alternatives: Array<string> } {
+export function parseCriteria(scenarioDir: string): {
+  criteria: Criteria;
+  alternatives: Array<string>;
+} {
   const text = fs.readFileSync(path.join(scenarioDir, "criteria.json"), "utf8");
   let criteria: Criteria;
 
@@ -199,10 +198,6 @@ export function parseCriteria(
 
   for (const [i, item] of criteria.checklist.entries()) {
     assertItem(item, `checklist[${i}]`);
-  }
-
-  if (hidden && (criteria.skill_use === "forbidden" || criteria.install !== undefined)) {
-    throw new Error("a hidden skill is always invoked, so it has no routing to test");
   }
 
   const alternatives = resolveInstall(locate(scenarioDir).skillDir, criteria.install);
@@ -275,6 +270,14 @@ export function variantFor(
   const skillMd = path.join(locate(scenarioDir).skillDir, "SKILL.md");
 
   return isHiddenSkill(fs.readFileSync(skillMd, "utf8")) ? "named" : "auto";
+}
+
+export function skipReason(scenarioDir: string, variant: Variant): string | undefined {
+  const { skill_use: skillUse, install } = parseCriteria(scenarioDir).criteria;
+
+  return variant === "named" && (skillUse === "forbidden" || install !== undefined)
+    ? "tests whether the model picks the skill, so it runs only with --invocation auto"
+    : undefined;
 }
 
 export function runNameFor(scenarioDir: string, agent: string, variant: Variant): string {

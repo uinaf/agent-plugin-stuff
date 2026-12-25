@@ -1435,18 +1435,56 @@ test("install: alternatives sit beside the skill, and forbidden use fails when i
   }
 });
 
-test("install: a hidden skill under test has no routing to test", () => {
-  const dir = tmp("hidden-forbidden");
+test("near misses of a hidden skill run under auto and are skipped when it is named", () => {
+  const root = gitRoot(true);
 
   try {
-    const { scenarioDir, amend } = demoRoot(dir, true);
+    const { amend, scenarioDir } = demoRoot(root, true);
+    const sweep = fakeSweep(root);
+    fs.mkdirSync(path.join(root, "skills/near"));
+    fs.writeFileSync(
+      path.join(root, "skills/near/SKILL.md"),
+      "---\nname: near\ndescription: n\n---\n",
+    );
 
-    for (const extra of [{ skill_use: "forbidden" }, { install: "all" }]) {
+    for (const extra of [{ skill_use: "forbidden" }, { install: ["near"] }]) {
       amend(extra);
-      assert.throws(() => generate(dir, {}, scenarioDir), /no routing to test/);
+      assert.deepEqual(lintSkills(root).errors, []);
+
+      const byDefault = sweep({}, "--all");
+      assert.equal(byDefault.status, 0, byDefault.stderr);
+      assert.match(byDefault.stdout, /SKIP {2}demo--basic\S*--named--\S* .*--invocation auto/);
+      assert.match(byDefault.stdout, /1 passed, 0 failed, 0 errored \(0 reused\), 1 skipped/);
+
+      const auto = sweep({}, "--all", "--invocation", "auto");
+      assert.match(auto.stdout, /PASS {2}demo--basic\S*--auto--/);
+      assert.match(auto.stdout, /2 passed, 0 failed, 0 errored \(0 reused\), 0 skipped/);
+      assert.equal(sweep({}, "--all", "--control").status, 0);
+
+      const single = evalDemo(root, "");
+      assert.equal(single.rc, 2, "a skip is no pass");
+      assert.match(
+        single.stderr,
+        /^SKIP demo--basic\S*--named--\S*: tests whether the model picks/,
+      );
     }
+
+    const { entries } = reduceResults(stateDirs(root).results, false);
+    assert.deepEqual(
+      new Set(entries.filter((e) => e.scenario === "basic").map((e) => e.variant)),
+      new Set(["control", "auto"]),
+      "nothing is recorded for the skipped variant",
+    );
+
+    amend({ skill_use: "forbidden" });
+
+    const { forbidden } = generate(root, { invocation: "auto" }, scenarioDir).config.tests[0]
+      .assert[1].config;
+
+    assert.equal(forbidden, true);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(stateDirs(root).scratch, { recursive: true, force: true });
   }
 });
 
