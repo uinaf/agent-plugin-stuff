@@ -1621,3 +1621,51 @@ test("workdir/: run and lint refuse the same starting repositories", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("setup.sh: makes history and open changes, without the operator's keys", async () => {
+  const { default: transform } = await import("../src/transform.ts");
+  const dir = tmp("setup");
+  process.env.SKILLCHECK_TEST_KEY = KEY;
+
+  try {
+    const { scenarioDir } = repositoryRoot(dir);
+    fs.writeFileSync(
+      path.join(scenarioDir, "setup.sh"),
+      `set -e
+echo "echo 42" > src/total.sh
+git commit --quiet --all --message "fix: count the last item"
+echo "- open note" >> README.md
+echo "$HOME|$SKILLCHECK_TEST_KEY" > env.txt
+`,
+    );
+    const { workdir, config } = generate(dir, {}, scenarioDir);
+    assert.equal(
+      gitIn(workdir, "log", "--format=%s"),
+      "fix: count the last item\nchore: initial import",
+    );
+    assert.equal(gitIn(workdir, "status", "--porcelain"), "M README.md\n?? env.txt");
+    const [home, key] = fs.readFileSync(path.join(workdir, "env.txt"), "utf8").trim().split("|");
+    assert.notEqual(home, os.homedir());
+    assert.equal(fs.existsSync(home), false, "its private home is gone");
+    assert.equal(key, "");
+    assert.deepEqual(fs.readdirSync(workdir).sort(), [
+      ...[".git", ".gitignore", ".opencode", "README.md", "env.txt", "src"],
+    ]);
+    const { vars } = config.tests[0];
+    assert.equal(transform("done", { vars }), "done", "none of it counts as the agent's work");
+
+    fs.writeFileSync(path.join(scenarioDir, "setup.sh"), "echo no such tag >&2; exit 3");
+    assert.throws(() => generate(dir, {}, scenarioDir), /^Error: setup\.sh exited 3: no such tag$/);
+
+    fs.writeFileSync(path.join(scenarioDir, "setup.sh"), "echo '{}' > opencode.json");
+    assert.throws(() => generate(dir, {}, scenarioDir), /reserved path: opencode\.json/);
+
+    fs.rmSync(path.join(scenarioDir, "workdir"), { recursive: true });
+    assert.deepEqual(lintSkills(dir).errors, [
+      "evals/demo/basic: setup.sh needs a workdir/ to run in",
+    ]);
+  } finally {
+    delete process.env.SKILLCHECK_TEST_KEY;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

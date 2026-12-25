@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { agentIds } from "./sandbox.ts";
+import { agentIds, giveToAgent, killIn, privateEnv, removeDir, tempDir } from "./sandbox.ts";
 import type { UserIds } from "./sandbox.ts";
 import { SKIPPED_DIRS } from "./transform.ts";
 
@@ -26,4 +26,32 @@ export function createRepository(workdir: string): void {
   fs.appendFileSync(path.join(info, "exclude"), `${[...SKIPPED_DIRS].join("\n")}\n`);
   run("add", "--all");
   run("commit", "--quiet", "--allow-empty", "--message", "chore: initial import");
+}
+
+const SETUP_TIMEOUT_MS = 2 * 60_000;
+
+export function runSetup(script: string, workdir: string): void {
+  const home = tempDir();
+  const ids = agentIds();
+  giveToAgent(home);
+
+  try {
+    const result = spawnSync("bash", ["-c", script], {
+      cwd: workdir,
+      encoding: "utf8",
+      env: privateEnv(home, home),
+      killSignal: "SIGKILL",
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: SETUP_TIMEOUT_MS,
+      ...ids,
+    });
+
+    if (result.status !== 0) {
+      const why = result.error?.message ?? `exited ${result.status ?? result.signal}`;
+      throw new Error(`setup.sh ${why}: ${(result.stderr ?? "").trim().slice(-1000)}`);
+    }
+  } finally {
+    killIn([workdir, home], ids);
+    removeDir(home);
+  }
 }

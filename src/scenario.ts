@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { OpencodeOptions } from "./opencode-provider.ts";
-import { createRepository } from "./repository.ts";
+import { createRepository, runSetup } from "./repository.ts";
 import { giveToAgent, openToAgent } from "./sandbox.ts";
 import { SKIPPED_DIRS } from "./transform.ts";
 
@@ -31,6 +31,7 @@ export interface Scenario {
   task: string;
   files: Array<{ name: string; content: string }>;
   repository?: string;
+  setup?: string;
   criteria: Criteria;
 }
 
@@ -104,6 +105,7 @@ export function loadScenario(scenarioDir: string): Scenario {
   });
 
   const repository = path.join(scenarioDir, "workdir");
+  const setup = path.join(scenarioDir, "setup.sh");
 
   return {
     skill,
@@ -113,6 +115,7 @@ export function loadScenario(scenarioDir: string): Scenario {
     task,
     files,
     ...(fs.existsSync(repository) ? { repository } : {}),
+    ...(fs.existsSync(setup) ? { setup: fs.readFileSync(setup, "utf8") } : {}),
     criteria,
   };
 }
@@ -416,20 +419,28 @@ export function assertStart(s: Scenario): void {
   }
 
   if (s.repository === undefined) {
+    if (s.setup !== undefined) {
+      throw new Error("setup.sh needs a workdir/ to run in");
+    }
+
     return;
   }
 
-  for (const e of fs.readdirSync(s.repository, { recursive: true, withFileTypes: true })) {
-    const file = path.relative(s.repository, path.join(e.parentPath, e.name));
-
+  for (const e of treeOf(s.repository)) {
     // SAFETY: a link could reach the criteria or carry the agent's writes out of the workdir.
-    if (e.isSymbolicLink()) {
-      throw new Error(`workdir/ contains a symbolic link: ${file}`);
+    if (e.isLink) {
+      throw new Error(`workdir/ contains a symbolic link: ${e.file}`);
     }
 
-    assertFixture(file, skills);
+    assertFixture(e.file, skills);
   }
 }
+
+const treeOf = (dir: string): Array<{ file: string; isLink: boolean }> =>
+  fs.readdirSync(dir, { recursive: true, withFileTypes: true }).map((e) => ({
+    file: path.relative(dir, path.join(e.parentPath, e.name)),
+    isLink: e.isSymbolicLink(),
+  }));
 
 export const MISPLACED_EVALS = "scenarios live in evals/<skill>/<scenario>/, not in the skill";
 
@@ -457,6 +468,17 @@ export function materialize(
     fs.cpSync(s.repository, workdir, { recursive: true });
     giveToAgent(workdir);
     createRepository(workdir);
+
+    if (s.setup !== undefined) {
+      runSetup(s.setup, workdir);
+      const skills = installedSkills(s);
+
+      for (const { file } of treeOf(workdir)) {
+        if (file.split("/")[0] !== ".git") {
+          assertFixture(file, skills);
+        }
+      }
+    }
   }
 
   const skillsRoot = path.dirname(s.skillDir);

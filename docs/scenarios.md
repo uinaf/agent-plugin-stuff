@@ -7,6 +7,7 @@ is not discovered:
 <root>/evals/<skill>/<scenario>/task.md         required: the request
 <root>/evals/<skill>/<scenario>/criteria.json   required: how it is graded
 <root>/evals/<skill>/<scenario>/workdir/        optional: the starting repository
+<root>/evals/<skill>/<scenario>/setup.sh        optional: more history, open changes
 ```
 
 `<root>/cli/<tool>/evals/` holds the scenarios for `<root>/cli/<tool>/skills/`.
@@ -50,6 +51,19 @@ These rules hold for FILE blocks too, and `skillcheck lint` applies them:
   loads the rules and skills in them. A skill there with the ID of an installed
   one is an error, also in a control.
 - A symbolic link is an error.
+
+### setup.sh
+
+An optional script for what files alone cannot hold: more commits, branches,
+uncommitted changes, symbolic links. Bash runs it in the workdir after the first
+commit and before the agent, as the agent's user, with a private `HOME` and
+without your keys.
+
+- The agent never sees the script. To give the first commit another message or
+  author, amend it here.
+- The agent starts from the commit that is `HEAD` after the script.
+  Uncommitted changes it leaves do not count as the agent's work.
+- A failed exit, or more than 2 minutes, is an error before any model call.
 
 ## Writing the task
 
