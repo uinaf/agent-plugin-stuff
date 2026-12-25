@@ -1,13 +1,20 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type { ToolCall } from "./opencode-provider.ts";
+import { changesSinceStart } from "./repository.ts";
+import type { Changes } from "./repository.ts";
+import { SKIPPED_DIRS } from "./sandbox.ts";
 
 interface TransformContext {
   vars: { workdir: string; manifest: string; [key: string]: string };
+  metadata?: { toolCalls?: Array<ToolCall> };
 }
 
 const PER_FILE_CAP = 16_000;
 const TOTAL_CAP = 64_000;
+const PER_COMMAND_CAP = 1000;
+const COMMANDS_CAP = 12_000;
 
 function safeSlice(text: string, end: number): string {
   let cut = text.slice(0, end);
@@ -20,6 +27,12 @@ function safeSlice(text: string, end: number): string {
   return cut;
 }
 
+function cappedTotal(text: string): string {
+  return text.length <= TOTAL_CAP
+    ? text
+    : `${safeSlice(text, TOTAL_CAP)}\n\n=== TRUNCATED: output files exceeded ${TOTAL_CAP} chars total ===`;
+}
+
 function capped(rel: string, text: string): string {
   if (text.length <= PER_FILE_CAP) {
     return `=== OUTPUT FILE: ${rel} ===\n${text}\n=== END OUTPUT FILE ===`;
@@ -28,17 +41,70 @@ function capped(rel: string, text: string): string {
   return `=== OUTPUT FILE: ${rel} (truncated: showing ${PER_FILE_CAP} of ${text.length} chars) ===\n${safeSlice(text, PER_FILE_CAP)}\n=== END OUTPUT FILE ===`;
 }
 
-export const SKIPPED_DIRS = new Set([
-  ".git",
-  ".opencode",
-  "node_modules",
-  ".cache",
-  ".npm",
-  ".pnpm-store",
-]);
+const SKILL_FILES = /\.opencode\b|\bSKILL\.md\b/;
+
+// SAFETY: a skill's name or path would tell the judge which variant it grades.
+function withoutSkills(command: string, skills: Array<string>): string {
+  const visible = SKILL_FILES.test(command)
+    ? command
+        .split(/\s*(?:&&|\|\||[;\n])\s*/)
+        .filter((part) => !SKILL_FILES.test(part))
+        .join("; ")
+    : command;
+
+  const names = skills.map((name) => name.replaceAll(/[^\w-]/g, String.raw`\$&`)).join("|");
+
+  return visible.replaceAll(new RegExp(`(?<![\\w-])(?:${names})(?![\\w-])`, "g"), "[name]").trim();
+}
+
+function commandList(calls: Array<ToolCall>, skills: Array<string>): string {
+  const lines = calls.flatMap(({ name, input }) => {
+    const command = (input as { command?: unknown } | null | undefined)?.command;
+
+    if (name !== "shell" || typeof command !== "string") {
+      return [];
+    }
+
+    const text = withoutSkills(command, skills);
+    const cut = text.length > PER_COMMAND_CAP ? `${safeSlice(text, PER_COMMAND_CAP)} ...` : text;
+
+    return cut === "" ? [] : [`$ ${cut}`];
+  });
+
+  let omitted = 0;
+
+  for (let size = lines.join("\n").length; size > COMMANDS_CAP; omitted++) {
+    size -= lines[omitted].length + 1;
+  }
+
+  return [
+    ...(omitted > 0 ? [`(${omitted} earlier commands omitted)`] : []),
+    ...(lines.length > 0 ? lines.slice(omitted) : ["(none)"]),
+  ].join("\n");
+}
+
+function repositoryReport(output: string, changes: Changes, calls: Array<ToolCall>): string {
+  const files = changes.diff.split(/^(?=diff --git )/m).map((file) => {
+    const note = `\n=== TRUNCATED: showing ${PER_FILE_CAP} of ${file.length} chars ===\n`;
+
+    return file.length > PER_FILE_CAP ? safeSlice(file, PER_FILE_CAP) + note : file;
+  });
+
+  return [
+    output,
+    `=== COMMANDS THE AGENT RAN ===\n${commandList(calls, changes.skills)}\n=== END COMMANDS ===`,
+    `=== GIT DIFF OF THE AGENT'S WORK ===\n${cappedTotal(files.join("").trim()) || "(no file changed)"}\n=== END GIT DIFF ===`,
+    ...(changes.unread === "" ? [] : [`=== NOT IN THE DIFF ===\n${changes.unread}`]),
+  ].join("\n\n");
+}
 
 export default function transform(output: string, context: TransformContext): string {
   const workdir = context.vars.workdir;
+  const changes = changesSinceStart(workdir);
+
+  if (changes !== undefined) {
+    return repositoryReport(output, changes, context.metadata?.toolCalls ?? []);
+  }
 
   const manifest: Record<string, string> = JSON.parse(
     fs.readFileSync(context.vars.manifest, "utf8"),
@@ -96,11 +162,6 @@ export default function transform(output: string, context: TransformContext): st
   }
 
   sections.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
-  let appended = sections.map((s) => s.text).join("\n\n");
 
-  if (appended.length > TOTAL_CAP) {
-    appended = `${safeSlice(appended, TOTAL_CAP)}\n\n=== TRUNCATED: output files exceeded ${TOTAL_CAP} chars total ===`;
-  }
-
-  return `${output}\n\n${appended}`;
+  return `${output}\n\n${cappedTotal(sections.map((section) => section.text).join("\n\n"))}`;
 }

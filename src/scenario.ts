@@ -4,8 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { OpencodeOptions } from "./opencode-provider.ts";
 import { createRepository, recordStart, runSetup } from "./repository.ts";
-import { giveToAgent, openToAgent } from "./sandbox.ts";
-import { SKIPPED_DIRS } from "./transform.ts";
+import { giveToAgent, openToAgent, SKIPPED_DIRS } from "./sandbox.ts";
 
 export const FILE_BLOCK = /^=+ FILE: (.+?) =+\n([\s\S]*?)\n=+ END FILE =+$/gm;
 
@@ -510,12 +509,12 @@ export function materialize(
 
   if (s.repository !== undefined) {
     fs.cpSync(s.repository, workdir, { recursive: true });
+    const skills = installedSkills(s);
     giveToAgent(workdir);
     createRepository(workdir);
 
     if (s.setup !== undefined) {
       runSetup(s.setup, workdir);
-      const skills = installedSkills(s);
 
       for (const { file } of treeOf(workdir)) {
         if (file.split("/")[0] !== ".git") {
@@ -524,7 +523,7 @@ export function materialize(
       }
     }
 
-    recordStart(workdir, protectedPaths(s));
+    recordStart(workdir, protectedPaths(s), skills);
   }
 
   const skillsRoot = path.dirname(s.skillDir);

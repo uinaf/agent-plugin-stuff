@@ -3,6 +3,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+export const SKIPPED_DIRS = new Set([
+  ".git",
+  ".opencode",
+  "node_modules",
+  ".cache",
+  ".npm",
+  ".pnpm-store",
+]);
+
 export function isIsolated(): boolean {
   return (
     process.env.SKILLCHECK_ISOLATED === "1" &&

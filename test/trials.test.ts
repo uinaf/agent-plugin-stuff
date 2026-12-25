@@ -1659,7 +1659,11 @@ echo "$HOME|$SKILLCHECK_TEST_KEY" > env.txt
       ...[".git", ".gitignore", ".opencode", "README.md", "env.txt", "src"],
     ]);
     const { vars } = config.tests[0];
-    assert.equal(transform("done", { vars }), "done", "none of it counts as the agent's work");
+    assert.match(
+      transform("done", { vars }),
+      /\(no file changed\)/,
+      "none of it counts as the agent's work",
+    );
 
     fs.writeFileSync(path.join(scenarioDir, "setup.sh"), "echo no such tag >&2; exit 3");
     assert.throws(() => generate(dir, {}, scenarioDir), /^Error: setup\.sh exited 3: no such tag$/);
@@ -1829,6 +1833,84 @@ test("run items: run and lint refuse the same mistakes", () => {
     refused({ protected: ["src"] }, "protected needs a workdir/ to restore files from", "");
     amend({ checklist: [{ ...item, protected: [] }] });
     assert.deepEqual(lintSkills(dir).errors, [], "a command needs no repository");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("workdir/: the judge sees the diff and the commands, whatever the agent did to Git", async () => {
+  const { default: transform } = await import("../src/transform.ts");
+  const dir = tmp("judge-diff");
+
+  try {
+    const { scenarioDir } = repositoryRoot(dir, { "old.txt": "gone soon\n" });
+    fs.writeFileSync(
+      path.join(scenarioDir, "setup.sh"),
+      'echo "- open note" >> README.md; ln -s README.md LINK.md',
+    );
+
+    const report = (control: boolean, commands: Array<string>) => {
+      const { workdir, config } = generate(dir, { control }, scenarioDir);
+      fs.writeFileSync(path.join(workdir, "src/total.sh"), "echo 42\n");
+      fs.writeFileSync(path.join(workdir, "größe.txt"), "new\n");
+      fs.rmSync(path.join(workdir, "old.txt"));
+      gitIn(workdir, "add", "--all");
+      gitIn(workdir, "commit", "--quiet", "--message", "fix: total");
+      gitIn(workdir, "config", "diff.noprefix", "true");
+      fs.mkdirSync(path.join(workdir, "out"));
+      fs.writeFileSync(path.join(workdir, "out/build.log"), "IGNORED");
+
+      return {
+        workdir,
+        text: () =>
+          transform("Fixed the total.", {
+            vars: config.tests[0].vars,
+            metadata: {
+              toolCalls: commands.map((command) => ({
+                name: "shell",
+                input: { command },
+                is_error: false,
+              })),
+            },
+          }),
+      };
+    };
+
+    const plain = ["sh src/total.sh", 'git commit -m "fix: total"'];
+
+    const text = report(false, [
+      "cat .opencode/skills/demo/SKILL.md | head -40",
+      "cat .opencode/skills/demo/notes.md && sh src/total.sh",
+      plain[1],
+    ]).text();
+
+    assert.match(text, /^Fixed the total\.\n/);
+    assert.match(text, /3 files changed, 2 insertions\(\+\), 2 deletions\(-\)/);
+    assert.match(text, /diff --git a\/src\/total\.sh b\/src\/total\.sh[\s\S]*-echo 41\n\+echo 42/);
+    assert.match(text, /b\/größe\.txt/);
+    assert.match(text, /deleted file mode/);
+    assert.doesNotMatch(text, /open note|LINK\.md|IGNORED|demo|SKILL|\.opencode/);
+    assert.equal(text, report(true, plain).text(), "the judge cannot tell a control apart");
+
+    const renamed = report(false, ["npm run demo -- --all", `echo ${"x".repeat(1100)}`]).text();
+    assert.match(renamed, /^\$ npm run \[name\] -- --all$/m);
+    assert.match(renamed, /^\$ echo x{995} \.\.\.$/m);
+
+    const many = report(
+      false,
+      Array.from({ length: 400 }, (_, i) => `echo ${i} ${"y".repeat(90)}`),
+    ).text();
+
+    assert.match(many, /AGENT RAN ===\n\(\d+ earlier commands omitted\)\n[\s\S]*\$ echo 399 /);
+
+    const broken = report(false, []);
+    fs.rmSync(path.join(broken.workdir, ".git"), { recursive: true });
+    fs.writeFileSync(path.join(broken.workdir, "a-big.txt"), "z\n".repeat(20_000));
+    gitIn(broken.workdir, "init", "--quiet", "nested");
+    const survived = broken.text();
+    assert.match(survived, /AGENT RAN ===\n\(none\)/);
+    assert.match(survived, /TRUNCATED: showing 16000 of \d+ chars[\s\S]*\+echo 42/);
+    assert.match(survived, /=== NOT IN THE DIFF ===\n[\s\S]*nested/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

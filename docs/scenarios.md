@@ -159,13 +159,26 @@ either installs nothing and requires nothing.
 
 ## What the judge sees
 
-The agent's final message, plus every workdir file that differs from the
-pre-run manifest. Deleted inputs, unreadable files, and non-regular files are
-named rather than read. `.git/`, `.opencode/`, `node_modules`, and tool caches
-are skipped.
+The agent's final message and its work. The judge sees neither `task.md` nor
+`context`, so write each description to stand alone.
 
-Each file is capped at 16,000 characters and the total at 64,000. Keep
-fixtures small enough that the deliverable fits.
+With a [starting repository](#workdir), the work is:
+
+- The Git diff from the state the agent started in to the finished workdir,
+  committed or not, with a list of the changed files. Files that Git ignores
+  are missing.
+- The shell commands the agent ran, without their output and without skill
+  names and skill files, so that the judge cannot tell the variants apart.
+  Loading a skill leaves no trace, and any other use of its name reads `[name]`.
+  Each command is capped at 1,000 characters, and the last 12,000 are shown.
+
+With FILE blocks, the work is every workdir file that differs from the pre-run
+manifest. Deleted inputs, unreadable files, and non-regular files are named
+rather than read.
+
+`.git/`, `.opencode/`, `node_modules`, and tool caches are skipped. Each file is
+capped at 16,000 characters and the total at 64,000. Keep fixtures small enough
+that the deliverable fits.
 
 ## Hidden skills
 
