@@ -260,7 +260,7 @@ function promptfooEntry(): string {
 
 interface RunOutcome {
   name: string;
-  rc: number;
+  rc?: number;
   resultPath: string;
   stats?: TrialStats;
   error?: string;
@@ -549,27 +549,32 @@ function runScenario(
   const dirs = stateDirs(root);
   ensurePrivateDir(dirs.scratch);
 
-  const { name, configPath, skill_use, ...scenario } = generateRun(
-    path.resolve(scenarioDir),
-    opts,
-    {
-      scratchDir: dirs.scratch,
-      transformPath: path.join(here, `transform${selfExt}`),
-      providerPath: path.join(here, `opencode-provider${selfExt}`),
-      skillEvidencePath: path.join(here, `skill-evidence${selfExt}`),
-      runCheckPath: path.join(here, `run-check${selfExt}`),
-    },
-  );
-
+  const { skill, scenario } = locate(scenarioDir);
+  const variant = variantFor(scenarioDir, opts);
+  const name = runNameFor(scenarioDir, opts.agent, variant);
   fs.mkdirSync(dirs.results, { recursive: true });
   const resultPath = path.join(dirs.results, `${name}.json`);
 
-  const identity: Identity = { ...scenario, agent: opts.agent };
+  const identity: Identity = { skill, scenario, variant, agent: opts.agent };
 
   fs.writeFileSync(attemptPath(resultPath), JSON.stringify(identity) + "\n");
   // SAFETY: never let a stale result masquerade as this run's outcome.
   fs.rmSync(resultPath, { force: true });
   fs.rmSync(metaPath(resultPath), { force: true });
+  let run: ReturnType<typeof generateRun>;
+
+  try {
+    run = generateRun(path.resolve(scenarioDir), opts, {
+      scratchDir: dirs.scratch,
+      transformPath: path.join(here, `transform${selfExt}`),
+      providerPath: path.join(here, `opencode-provider${selfExt}`),
+      skillEvidencePath: path.join(here, `skill-evidence${selfExt}`),
+      runCheckPath: path.join(here, `run-check${selfExt}`),
+    });
+  } catch (error) {
+    return { name, resultPath, error: error instanceof Error ? error.message : String(error) };
+  }
+
   const sha = gitHead(root);
 
   const r = spawnSync(
@@ -582,7 +587,7 @@ function runScenario(
       "-j",
       process.env.EVALS_CONCURRENCY ?? "4",
       "-c",
-      configPath,
+      run.configPath,
       "-o",
       resultPath,
     ],
@@ -621,7 +626,7 @@ function runScenario(
         skills_tree_sha: sha,
         clean_source: revision === sha && cleanRevision(root) === sha,
         ...identity,
-        skill_use,
+        skill_use: run.skill_use,
         ...runConfigOf(opts),
         aggregate: outcome.stats,
         ran_at: new Date().toISOString(),
@@ -689,6 +694,17 @@ function warnHostRun(): void {
   );
 }
 
+function skipOf(scenarioDir: string, variant: Variant): string | undefined {
+  try {
+    return skipReason(scenarioDir, variant);
+  } catch {
+    return undefined;
+  }
+}
+
+const describeError = (o: RunOutcome): string =>
+  `${o.error ?? "no usable result"}${o.rc === undefined ? "" : ` (promptfoo rc=${o.rc})`}`;
+
 function cmdRun(argv: Array<string>): void {
   const { positional, flags } = parseArgs(argv);
 
@@ -699,7 +715,7 @@ function cmdRun(argv: Array<string>): void {
   const opts = runOptions(flags);
   const opencode = preflight(opts);
   const variant = variantFor(positional[0], opts);
-  const skip = skipReason(positional[0], variant);
+  const skip = skipOf(positional[0], variant);
 
   if (skip !== undefined) {
     console.error(`SKIP ${runNameFor(positional[0], opts.agent, variant)}: ${skip}`);
@@ -710,7 +726,7 @@ function cmdRun(argv: Array<string>): void {
   const o = runScenario(positional[0], opts, resolveRoot(flags), opencode);
 
   if (o.stats === undefined) {
-    console.error(`ERROR ${o.name}: ${o.error ?? "no usable result"} (promptfoo rc=${o.rc})`);
+    console.error(`ERROR ${o.name}: ${describeError(o)}`);
     process.exit(2);
   }
 
@@ -744,7 +760,7 @@ function cmdSweep(argv: Array<string>): void {
   for (const dir of discoverScenarios(root)) {
     const variant = variantFor(dir, opts);
     const name = runNameFor(dir, opts.agent, variant);
-    const skip = skipReason(dir, variant);
+    const skip = skipOf(dir, variant);
 
     if (skip !== undefined) {
       skipped++;
@@ -792,7 +808,7 @@ function cmdSweep(argv: Array<string>): void {
 
     if (o.stats === undefined) {
       errored++;
-      console.log(`ERROR ${o.name} ${o.error ?? "no usable result"} (promptfoo rc=${o.rc})`);
+      console.log(`ERROR ${o.name} ${describeError(o)}`);
     } else if (o.stats.pass) {
       passed++;
       console.log(`PASS  ${o.name} ${formatStats(o.stats)}`);

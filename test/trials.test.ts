@@ -724,6 +724,59 @@ test("sweep: a parent repository cannot hide edits under --root", () => {
   }
 });
 
+test("a scenario that cannot be prepared is an error of its own, and its old grade is gone", () => {
+  const root = gitRoot(true);
+
+  try {
+    const { scenarioDir } = repositoryRoot(root);
+    const sweep = fakeSweep(root);
+    assert.equal(sweep().status, 0);
+    const criteria = fs.readFileSync(path.join(scenarioDir, "criteria.json"));
+    const orphan = path.join(root, "evals/gone/basic");
+
+    const broken: Array<[expected: RegExp, breakIt: () => void, repair: () => void]> = [
+      [
+        /setup\.sh exited 3: no database/,
+        () => fs.writeFileSync(path.join(scenarioDir, "setup.sh"), "echo no database >&2; exit 3"),
+        () => fs.rmSync(path.join(scenarioDir, "setup.sh")),
+      ],
+      [
+        /criteria\.json: not valid JSON/,
+        () => fs.writeFileSync(path.join(scenarioDir, "criteria.json"), "{"),
+        () => fs.writeFileSync(path.join(scenarioDir, "criteria.json"), criteria),
+      ],
+      [
+        /no skill for this scenario: .*gone\/SKILL\.md is missing/,
+        () => fs.cpSync(path.join(root, "evals/demo/second"), orphan, { recursive: true }),
+        () => fs.rmSync(path.join(root, "evals/gone"), { recursive: true }),
+      ],
+    ];
+
+    for (const [expected, breakIt, repair] of broken) {
+      breakIt();
+      const { status, stdout } = sweep({}, "--all");
+      assert.equal(status, 2);
+      assert.equal(sweep({}, "--all", "--control").status, 2, "a control needs the same scenario");
+      assert.match(stdout.split("\n").find((l) => l.startsWith("ERROR")) ?? "", expected);
+      assert.match(stdout, /PASS {2}demo--second/, "the sweep goes on");
+      assert.match(stdout, /, 1 errored \(0 reused\), 0 skipped/);
+
+      if (!fs.existsSync(orphan)) {
+        const { entries } = reduceResults(stateDirs(root).results, false);
+        assert.ok(!entries.some((e) => e.scenario === "basic"), "no old grade is left");
+        const { rc, stderr } = evalDemo(root, "");
+        assert.equal(rc, 2, "1 would be a graded fail");
+        assert.match(stderr, expected);
+      }
+
+      repair();
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(stateDirs(root).scratch, { recursive: true, force: true });
+  }
+});
+
 test("sweep: resuming an interrupted sweep retains a completed failure", () => {
   const root = gitRoot(true);
 

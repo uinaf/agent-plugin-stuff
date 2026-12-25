@@ -199,6 +199,8 @@ Use `--all` to replace them. [Near misses](scenarios.md#trigger-scenarios) that 
   `evals/` and `cli/` trees.
 - `EVALS_CONCURRENCY` (default 4) parallelizes the trials of one scenario. To
   spread scenarios, start several `skillcheck run` processes.
+- A scenario that cannot be prepared, such as one whose `setup.sh` fails, is an
+  ERROR. The sweep goes on with the next one.
 - A gateway transport drop surfaces as an ERROR, not a graded FAIL. Rerun
   `sweep`; it picks up missing and ungraded results.
 

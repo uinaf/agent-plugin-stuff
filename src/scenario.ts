@@ -93,6 +93,11 @@ export function scenarioDirs(root: string): Array<string> {
 
 export function loadScenario(scenarioDir: string): Scenario {
   const { skill, scenario, skillDir } = locate(scenarioDir);
+
+  if (!fs.existsSync(path.join(skillDir, "SKILL.md"))) {
+    throw new Error(`no skill for this scenario: ${path.join(skillDir, "SKILL.md")} is missing`);
+  }
+
   const taskMd = fs.readFileSync(path.join(scenarioDir, "task.md"), "utf8");
   let parsed: { criteria: Criteria; alternatives: Array<string> };
 
@@ -308,8 +313,11 @@ function frontmatterRange(text: string): [number, number] | null {
   return close === -1 ? null : [1, close];
 }
 
-const isHiddenAt = (skillDir: string): boolean =>
-  isHiddenSkill(fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8"));
+function isHiddenAt(skillDir: string): boolean {
+  const skillMd = path.join(skillDir, "SKILL.md");
+
+  return fs.existsSync(skillMd) && isHiddenSkill(fs.readFileSync(skillMd, "utf8"));
+}
 
 export function isHiddenSkill(skillMd: string): boolean {
   const range = frontmatterRange(skillMd);
