@@ -6,6 +6,7 @@ import {
   agentIds,
   checkTurn,
   giveToAgent,
+  installedOnly,
   killIn,
   privateEnv,
   removeDir,
@@ -28,8 +29,10 @@ interface Grade {
 
 const CHECK_TIMEOUT_MS = 2 * 60_000;
 
-// SAFETY: each command gets its own copy, so it cannot change what the judge or the next command sees. Installed skills stay out, so a search finds the same files in every variant.
+// SAFETY: each command gets its own copy, so it cannot change what the judge or the next command sees.
 function copyFinished(workdir: string, copy: string): void {
+  const isInstalled = installedOnly(workdir);
+
   fs.cpSync(workdir, copy, {
     recursive: true,
     verbatimSymlinks: true,
@@ -37,10 +40,7 @@ function copyFinished(workdir: string, copy: string): void {
     filter: (src) => {
       const stat = fs.lstatSync(src);
 
-      return (
-        src !== path.join(workdir, ".opencode") &&
-        (stat.isFile() || stat.isDirectory() || stat.isSymbolicLink())
-      );
+      return !isInstalled(src) && (stat.isFile() || stat.isDirectory() || stat.isSymbolicLink());
     },
   });
 }

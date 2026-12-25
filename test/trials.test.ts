@@ -1884,7 +1884,10 @@ test(
         ["test -f till/total.sh && test -f notes.md", 1],
         ['git diff --quiet "$BASE" -- README.md && ! git diff --quiet "$BASE" -- test', 1],
         ['list=(a b c); test "${#list[@]}" = 3 && test "{{task}}{% x %}" != ""', 1],
-        ['test -z "$SKILLCHECK_TEST_KEY" && test ! -e .opencode && test -w "$HOME"', 1],
+        [
+          'test -z "$SKILLCHECK_TEST_KEY" && test "$(ls .opencode/skills)" = made && test -w "$HOME"',
+          1,
+        ],
         [`echo check >> ${log}; sleep 0.2; echo checked >> ${log}`, 1],
         ["exit 7", 1],
       ];
@@ -1902,6 +1905,8 @@ test(
 fs.appendFileSync(${JSON.stringify(log)}, "agent\\n");
 fs.writeFileSync("test/total.sh", "exit 0\\n");
 fs.writeFileSync("notes.md", "x");
+fs.mkdirSync(".opencode/skills/made");
+fs.writeFileSync(".opencode/skills/made/SKILL.md", "x");
 tool("skill", { id: "demo" }, "body");
 const done = () => {
   fs.appendFileSync(${JSON.stringify(log)}, "agent done\\n");
@@ -2153,6 +2158,29 @@ test("workdir/: the judge sees the diff and the commands, whatever the agent did
     const renamed = report(false, ["npm run demo -- --all", `echo ${"x".repeat(1100)}`]).text();
     assert.match(renamed, /^\$ npm run \[name\] -- --all$/m);
     assert.match(renamed, /^\$ echo x{995} \.\.\.$/m);
+
+    const authored = (control: boolean, read: Array<string>) => {
+      const made = ".opencode/skills/verify-till";
+
+      const { workdir, text: judged } = report(control, [
+        ...read,
+        `mkdir -p ${made} && ls .opencode/skills`,
+        `cat ${made}/SKILL.md`,
+      ]);
+
+      fs.mkdirSync(path.join(workdir, made), { recursive: true });
+      fs.writeFileSync(path.join(workdir, made, "SKILL.md"), "count the till\n");
+      assert.equal(gitIn(workdir, "status", "--porcelain", "-uall"), `?? ${made}/SKILL.md`);
+
+      return judged();
+    };
+
+    const skillMade = authored(false, ["cat .opencode/skills/demo/SKILL.md"]);
+    assert.match(skillMade, /b\/\.opencode\/skills\/verify-till\/SKILL\.md[\s\S]*\+count the till/);
+    assert.match(skillMade, /^\$ mkdir -p \.opencode\/skills\/verify-till$/m);
+    assert.match(skillMade, /^\$ cat \.opencode\/skills\/verify-till\/SKILL\.md$/m);
+    assert.doesNotMatch(skillMade, /demo|ls \.opencode/);
+    assert.equal(skillMade, authored(true, []), "nor by a skill that the agent wrote");
 
     const many = report(
       false,

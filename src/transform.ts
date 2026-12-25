@@ -4,7 +4,7 @@ import path from "node:path";
 import type { ToolCall } from "./opencode-provider.ts";
 import { changesSinceStart } from "./repository.ts";
 import type { Changes } from "./repository.ts";
-import { SKIPPED_DIRS } from "./sandbox.ts";
+import { installedOnly, SKIPPED_DIRS } from "./sandbox.ts";
 
 interface TransformContext {
   vars: { workdir: string; manifest: string; [key: string]: string };
@@ -44,11 +44,14 @@ function capped(rel: string, text: string): string {
 const SKILL_FILES = /\.opencode\b|\bSKILL\.md\b/;
 
 // SAFETY: a skill's name or path would tell the judge which variant it grades.
-function withoutSkills(command: string, skills: Array<string>): string {
-  const visible = SKILL_FILES.test(command)
+function withoutSkills(command: string, skills: Array<string>, work: Array<string>): string {
+  const namesSkill = (text: string): boolean =>
+    SKILL_FILES.test(work.reduce((rest, file) => rest.replaceAll(file, ""), text));
+
+  const visible = namesSkill(command)
     ? command
         .split(/\s*(?:&&|\|\||[;\n])\s*/)
-        .filter((part) => !SKILL_FILES.test(part))
+        .filter((part) => !namesSkill(part))
         .join("; ")
     : command;
 
@@ -61,7 +64,7 @@ function withoutSkills(command: string, skills: Array<string>): string {
   return visible.replaceAll(new RegExp(`(?<![\\w-])(?:${names})(?![\\w-])`, "g"), "[name]").trim();
 }
 
-function commandList(calls: Array<ToolCall>, skills: Array<string>): string {
+function commandList(calls: Array<ToolCall>, skills: Array<string>, work: Array<string>): string {
   const lines = calls.flatMap(({ name, input }) => {
     const command = (input as { command?: unknown } | null | undefined)?.command;
 
@@ -69,7 +72,7 @@ function commandList(calls: Array<ToolCall>, skills: Array<string>): string {
       return [];
     }
 
-    const text = withoutSkills(command, skills);
+    const text = withoutSkills(command, skills, work);
     const cut = text.length > PER_COMMAND_CAP ? `${safeSlice(text, PER_COMMAND_CAP)} ...` : text;
 
     return cut === "" ? [] : [`$ ${cut}`];
@@ -88,6 +91,14 @@ function commandList(calls: Array<ToolCall>, skills: Array<string>): string {
 }
 
 function repositoryReport(output: string, changes: Changes, calls: Array<ToolCall>): string {
+  const changed = [...changes.diff.matchAll(/^diff --git a\/.* b\/(.*)$/gm)].map(
+    ([, file]) => file,
+  );
+
+  const work = [...changed, ...changed.map((file) => path.dirname(file))]
+    .filter((file) => SKILL_FILES.test(file) && !/^\.opencode(?:\/skills?)?$/.test(file))
+    .sort((a, b) => b.length - a.length);
+
   const files = changes.diff.split(/^(?=diff --git )/m).map((file) => {
     const note = `\n=== TRUNCATED: showing ${PER_FILE_CAP} of ${file.length} chars ===\n`;
 
@@ -96,7 +107,7 @@ function repositoryReport(output: string, changes: Changes, calls: Array<ToolCal
 
   return [
     output,
-    `=== COMMANDS THE AGENT RAN ===\n${commandList(calls, changes.skills)}\n=== END COMMANDS ===`,
+    `=== COMMANDS THE AGENT RAN ===\n${commandList(calls, changes.skills, work)}\n=== END COMMANDS ===`,
     `=== GIT DIFF OF THE AGENT'S WORK ===\n${cappedTotal(files.join("").trim()) || "(no file changed)"}\n=== END GIT DIFF ===`,
     ...(changes.unread === "" ? [] : [`=== NOT IN THE DIFF ===\n${changes.unread}`]),
   ].join("\n\n");
@@ -116,10 +127,15 @@ export default function transform(output: string, context: TransformContext): st
 
   const sections: Array<{ rel: string; text: string }> = [];
   const visited = new Set<string>();
+  const isInstalled = installedOnly(workdir);
 
   const walk = (dir: string): void => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
+
+      if (isInstalled(p)) {
+        continue;
+      }
 
       if (e.isDirectory()) {
         if (!SKIPPED_DIRS.has(e.name)) {

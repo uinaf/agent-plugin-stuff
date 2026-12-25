@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "vite-plus/test";
+import { recordInstalled } from "../src/sandbox.ts";
 import transform from "../src/transform.ts";
 
 test("graded output excludes installed dependencies but includes deliverables", () => {
@@ -12,6 +13,7 @@ test("graded output excludes installed dependencies but includes deliverables", 
     const workdir = path.join(dir, "workdir");
     fs.mkdirSync(path.join(workdir, "node_modules", "package"), { recursive: true });
     fs.writeFileSync(path.join(workdir, "node_modules", "package", "index.js"), "dependency");
+    recordInstalled(workdir);
     fs.writeFileSync(path.join(workdir, "answer.txt"), "BLUE-ORBIT");
     const manifest = path.join(dir, "manifest.json");
     fs.writeFileSync(manifest, "{}");
@@ -36,6 +38,7 @@ test("graded output skips tool caches the agent's commands create", () => {
       fs.writeFileSync(path.join(workdir, cache, "entry"), "CACHE-BLOB".repeat(10_000));
     }
 
+    recordInstalled(workdir);
     fs.writeFileSync(path.join(workdir, "eslint.config.js"), "export default [];");
     const manifest = path.join(dir, "manifest.json");
     fs.writeFileSync(manifest, "{}");
@@ -48,7 +51,7 @@ test("graded output skips tool caches the agent's commands create", () => {
   }
 });
 
-test("graded output skips the skill install root", () => {
+test("graded output skips installed skills and shows a new one beside them", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-transform-"));
 
   try {
@@ -58,14 +61,16 @@ test("graded output skips the skill install root", () => {
       path.join(workdir, ".opencode", "skills", "demo", "SKILL.md"),
       "INSTALLED-SKILL-CONTENT",
     );
-    fs.writeFileSync(path.join(workdir, "deliverable.txt"), "RESULT");
+    recordInstalled(workdir);
+    fs.mkdirSync(path.join(workdir, ".opencode", "skills", "verify-ui"));
+    fs.writeFileSync(path.join(workdir, ".opencode/skills/verify-ui/SKILL.md"), "RESULT");
     const manifest = path.join(dir, "manifest.json");
     fs.writeFileSync(manifest, "{}");
 
     const output = transform("done", { vars: { workdir, manifest } });
-    assert.match(output, /OUTPUT FILE: deliverable.txt/);
+    assert.match(output, /OUTPUT FILE: \.opencode\/skills\/verify-ui\/SKILL\.md/);
     assert.match(output, /RESULT/);
-    assert.doesNotMatch(output, /\.opencode|INSTALLED-SKILL-CONTENT/);
+    assert.doesNotMatch(output, /skills\/demo|INSTALLED-SKILL-CONTENT/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
