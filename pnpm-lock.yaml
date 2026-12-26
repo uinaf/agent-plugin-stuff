@@ -226,8 +226,8 @@ importers:
         specifier: ^26.6.2
         version: 26.6.12
       '@uinaf/oxlint-config':
-        specifier: 1.0.7
-        version: 1.0.7(oxlint@1.99.0(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)))(tsrs@7.1.0)(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16))
+        specifier: 3.0.0
+        version: 3.0.0(oxlint@1.99.0(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)))(tsrs@7.1.0)(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16))
       promptfoo:
         specifier: ^0.128.0
         version: 0.128.0(@aws-sdk/credential-provider-node@3.972.102)(@aws-sdk/credential-providers@3.1189.0)(@smithy/hash-node@4.5.2)(@smithy/signature-v4@5.7.6)(@types/json-schema@7.0.15)(@types/node@26.6.12)(pg@8.23.1)(socks@2.8.11)
@@ -484,12 +484,12 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@cloudflare/oxlint-config@0.3.0':
-    resolution: {integrity: sha512-Lvfa85b0LU0RSGxsQRBKRJT4OKsYbpyrvbDjebBRlEzZHzm6BlOnCYplUD9Pj9baA10XhKbrzFCkdJaFK8E3Ww==}
+  '@cloudflare/oxlint-config@0.4.0':
+    resolution: {integrity: sha512-rwL8PcJF0pXlkCiy0j0LTKP08yYzy7npX4wELgRUPLoLjHIOMwCbQVdGfuxZR/5Pz7uXzTxLpmQCbeI5wK1s7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
     peerDependencies:
       oxlint: ^1.94.0
-      tsrs: '>=7.1.0-beta.tsrs2'
+      tsrs: ^7.1.0
       vite-plus: '>=1.7.0'
     peerDependenciesMeta:
       oxlint:
@@ -1664,12 +1664,12 @@ packages:
     resolution: {integrity: sha512-KZlacW7zFdcIOAcpNiV5U9fy0Tfgw7xdEc4rVyuUtQS+UR1Sn32PXuAz+AJ70Y0yzTWh62/pEEpFmWUJl6YySw==}
     engines: {node: '>=22.0.0'}
 
-  '@uinaf/oxlint-config@1.0.7':
-    resolution: {integrity: sha512-+hlJ6AdHGFqvxhWhX7/WYcmMTx98eZoDvvxluQptZswOGZIZpkIY9b/MH+W674u2u+jaojCdgoo0DbE7OIH0DA==}
+  '@uinaf/oxlint-config@3.0.0':
+    resolution: {integrity: sha512-HN4jo8rcvlYc/tjltgfUYpIQ+VRCsIVu8uD9UKiz3tYjuPGPA1YQyiqGpzeDM/NmMCBtFjLMXMN6Au7MKIW6vQ==}
     engines: {node: ^22.18.0 || >=24.0.0}
     peerDependencies:
-      oxlint: '>=1.94.0'
-      vite-plus: '>=1.7.0'
+      oxlint: '>=1.95.0'
+      vite-plus: '>=1.9.0'
     peerDependenciesMeta:
       oxlint:
         optional: true
@@ -4324,7 +4324,7 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@cloudflare/oxlint-config@0.3.0(oxlint@1.99.0(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)))(tsrs@7.1.0)(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16))':
+  '@cloudflare/oxlint-config@0.4.0(oxlint@1.99.0(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)))(tsrs@7.1.0)(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16))':
     dependencies:
       '@nkzw/oxlint-config': 4.2.1(oxlint@1.99.0(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)))(tsrs@7.1.0)(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16))
     optionalDependencies:
@@ -5202,9 +5202,9 @@ snapshots:
       - supports-color
     optional: true
 
-  '@uinaf/oxlint-config@1.0.7(oxlint@1.99.0(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)))(tsrs@7.1.0)(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16))':
+  '@uinaf/oxlint-config@3.0.0(oxlint@1.99.0(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)))(tsrs@7.1.0)(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16))':
     dependencies:
-      '@cloudflare/oxlint-config': 0.3.0(oxlint@1.99.0(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)))(tsrs@7.1.0)(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16))
+      '@cloudflare/oxlint-config': 0.4.0(oxlint@1.99.0(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16)))(tsrs@7.1.0)(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16))
       '@uinaf/oxlint-plugin-no-comments': 1.2.2
     optionalDependencies:
       oxlint: 1.99.0(vite-plus@1.12.0(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.16))

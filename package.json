@@ -36,7 +36,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.2",
-    "@uinaf/oxlint-config": "1.0.7",
+    "@uinaf/oxlint-config": "3.0.0",
     "promptfoo": "^0.128.0",
     "vite": "catalog:",
     "vite-plus": "catalog:"
