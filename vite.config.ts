@@ -8,7 +8,6 @@ const stableShell = {
 
 const graphInputs = [
   ".node-version",
-  ".releaserc.json",
   "package.json",
   "pnpm-lock.yaml",
   "tsconfig.json",

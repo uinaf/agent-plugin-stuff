@@ -2,15 +2,11 @@
 
 Releases run on their own. Read this when one fails.
 
-- If a release fails after GitHub accepts its version commit, finish only the
-  missing publication steps from that commit; never cut another version.
-- Never move or delete a tag. Consumers still pin legacy git tags, and
-  semantic-release continues from them.
-- The `release` environment holds `UINAF_CI_APP_CLIENT_ID` and
-  `UINAF_CI_APP_PRIVATE_KEY`; deleting it deletes them.
+The [workflow](../.github/workflows/release.yml) puts the version in the npm
+archive. The tag points to the verified source commit. Use the installed
+package for versioned evals. A source checkout reports its local manifest version.
 
-Check the next version without publishing:
-
-```sh
-pnpm dlx semantic-release --dry-run --no-ci
-```
+Re-run failed jobs in the original run. Keep the original archive and notes.
+Never move or delete a tag. If the registry and GitHub disagree, follow the
+[shared recovery steps](https://github.com/uinaf/.github#release-an-npm-package).
+Keep the `release` environment and workflow filename for npm trusted publishing.
