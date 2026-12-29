@@ -21,6 +21,7 @@
     "dist",
     "docs",
     "README.md",
+    "CONTRIBUTING.md",
     "LICENSE"
   ],
   "type": "module",

@@ -37,6 +37,10 @@ test("packed CLI installs without eval peers, lints, and names missing peers", (
     );
 
     assert.equal(installed.status, 0, installed.stderr);
+    assert.equal(
+      fs.readFileSync(path.join(consumer, "node_modules", pkg.name, "CONTRIBUTING.md"), "utf8"),
+      fs.readFileSync(path.join(root, "CONTRIBUTING.md"), "utf8"),
+    );
     assert.equal(fs.existsSync(path.join(consumer, "node_modules", "promptfoo")), false);
 
     const linted = run(

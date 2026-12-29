@@ -61,6 +61,7 @@ export default defineConfig({
           ...stableShell,
           input: [
             ...graphInputs,
+            "CONTRIBUTING.md",
             "dist/**",
             "test/consumer.test.ts",
             "test/opencode.ts",
