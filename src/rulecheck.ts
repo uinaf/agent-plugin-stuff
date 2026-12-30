@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 
 import fs from "node:fs";
-import path from "node:path";
-import { parseArgs, resolveRoot } from "./cli.ts";
+import { resolveLintRoot } from "./cli.ts";
 import { lintRules } from "./rules.ts";
 
 function fail(msg: string): never {
@@ -12,14 +11,7 @@ function fail(msg: string): never {
 
 export function runRulecheck(argv: Array<string>): void {
   const rest = argv[0] === "lint" ? argv.slice(1) : argv;
-  const { positional, flags } = parseArgs(rest);
-
-  if (positional.length > 1) {
-    fail("usage: rulecheck [lint] [<root>] [--root DIR]");
-  }
-
-  const root = positional.length === 1 ? path.resolve(positional[0]) : resolveRoot(flags);
-  const { errors, count } = lintRules(root);
+  const { errors, count } = lintRules(resolveLintRoot(rest, "rulecheck [lint]"));
 
   if (errors.length > 0) {
     for (const e of errors) {

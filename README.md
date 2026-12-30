@@ -40,7 +40,8 @@ spend model credits.
 ## Layout contract
 
 Fixed, with no config file. Every command reads one root: `--root <dir>`, or
-the current directory.
+the current directory. The linters also take it as a positional, but not with
+`--root`.
 
 ```text
 <root>/plugin.json                                   manifest checked by plugincheck

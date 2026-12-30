@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 
 import fs from "node:fs";
-import path from "node:path";
-import { parseArgs, resolveRoot } from "./cli.ts";
+import { resolveLintRoot } from "./cli.ts";
 import { lintPlugin } from "./plugin.ts";
 
 function fail(msg: string): never {
@@ -12,14 +11,7 @@ function fail(msg: string): never {
 
 export function runPlugincheck(argv: Array<string>): void {
   const rest = argv[0] === "lint" ? argv.slice(1) : argv;
-  const { positional, flags } = parseArgs(rest);
-
-  if (positional.length > 1) {
-    fail("usage: plugincheck [lint] [<root>] [--root DIR]");
-  }
-
-  const root = positional.length === 1 ? path.resolve(positional[0]) : resolveRoot(flags);
-  const report = lintPlugin(root);
+  const report = lintPlugin(resolveLintRoot(rest, "plugincheck [lint]"));
 
   if (report.errors.length > 0) {
     for (const e of report.errors) {
