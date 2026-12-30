@@ -1002,6 +1002,60 @@ test("lint: --root is equivalent to the positional root", () => {
   assert.equal(flagged.stdout, positional.stdout);
 });
 
+for (const [command, ...prefix] of [["plugincheck"], ["rulecheck", "lint"], ["cli", "lint"]]) {
+  test(`${[command, ...prefix].join(" ")}: takes one root, positional or --root, never both`, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-roots-"));
+
+    try {
+      const [clean, broken] = ["clean", "broken"].map((name) => path.join(dir, name));
+
+      for (const [root, name, rule] of [
+        [clean, "demo", "Keep it short.\n"],
+        [broken, "other", "\n"],
+      ]) {
+        fs.mkdirSync(path.join(root, "rules"), { recursive: true });
+        fs.mkdirSync(path.join(root, "skills", "demo"), { recursive: true });
+        fs.writeFileSync(path.join(root, "rules", "style.md"), rule);
+        fs.writeFileSync(
+          path.join(root, "skills", "demo", "SKILL.md"),
+          `---\nname: ${name}\ndescription: Demo\n---\n\nDemo.\n`,
+        );
+      }
+
+      fs.writeFileSync(path.join(clean, "plugin.json"), '{"name":"demo","description":"Demo"}');
+      const entry = path.join(here, "..", "src", `${command}.ts`);
+
+      const lint = (...args: Array<string>) =>
+        spawnSync(process.execPath, [entry, ...prefix, ...args], { cwd: dir, encoding: "utf8" });
+
+      for (const args of [["clean"], ["--root", "clean"]]) {
+        const r = lint(...args);
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stdout, /clean$/m);
+      }
+
+      for (const args of [["broken"], ["--root", "broken"]]) {
+        const r = lint(...args);
+        assert.equal(r.status, 1, r.stdout);
+        assert.match(r.stderr, /lint: \d+ error\(s\)/);
+      }
+
+      for (const args of [
+        ["clean", "--root", "broken"],
+        ["--root", "broken", "clean"],
+        ["clean", "--root", "clean"],
+      ]) {
+        const r = lint(...args);
+        assert.equal(r.status, 1, `${args.join(" ")}: ${r.stdout}`);
+        assert.equal(r.stdout, "");
+        assert.match(r.stderr, /^pass the root once: .+ or --root .+, not both\nusage: /);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
 test("lint: with no root, the current directory is the root", () => {
   const r = runCli(["lint"], {}, path.join(fixtures, "clean"));
   assert.equal(r.rc, 0, r.stderr);

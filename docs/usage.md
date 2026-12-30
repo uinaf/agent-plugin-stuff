@@ -1,7 +1,8 @@
 # Usage
 
 Every subcommand resolves one root, `--root <dir>` or the current directory.
-`lint` also takes the root as a positional.
+`skillcheck lint`, `plugincheck` and `rulecheck` also take the root as a
+positional, but not together with `--root`.
 
 ## Lint
 

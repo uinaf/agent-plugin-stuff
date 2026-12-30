@@ -97,6 +97,27 @@ export function resolveRoot(flags: Map<string, string | true>): string {
   return path.resolve((flags.get("--root") as string | undefined) ?? process.cwd());
 }
 
+export function resolveLintRoot(argv: Array<string>, command: string): string {
+  const { positional, flags } = parseArgs(argv);
+  const usage = `usage: ${command} [<root> | --root DIR]`;
+
+  if (positional.length > 1) {
+    throw new Error(usage);
+  }
+
+  if (positional.length === 0) {
+    return resolveRoot(flags);
+  }
+
+  if (flags.has("--root")) {
+    throw new Error(
+      `pass the root once: ${positional[0]} or --root ${flags.get("--root")}, not both\n${usage}`,
+    );
+  }
+
+  return path.resolve(positional[0]);
+}
+
 // SAFETY: scratch workdirs live outside the repo; inside it an agent under test could read the scenario's criteria.
 export function stateDirs(
   root: string,
@@ -1487,14 +1508,7 @@ function formatTable(table: Array<Array<string>>): string {
 }
 
 function cmdLint(argv: Array<string>): void {
-  const { positional, flags } = parseArgs(argv);
-
-  if (positional.length > 1) {
-    fail("usage: skillcheck lint [<root>] [--root DIR]");
-  }
-
-  const root = positional.length === 1 ? path.resolve(positional[0]) : resolveRoot(flags);
-  const { errors, count, behaviors } = lintSkills(root);
+  const { errors, count, behaviors } = lintSkills(resolveLintRoot(argv, "skillcheck lint"));
 
   if (errors.length > 0) {
     for (const e of errors) {
