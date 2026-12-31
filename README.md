@@ -20,17 +20,17 @@ no install scripts. Evals need OpenCode and promptfoo
 ## Use
 
 ```sh
-plugincheck                                  # skills + rules + manifests + MCP parity
-rulecheck                                    # nonempty Markdown rules + links
-skillcheck lint                              # skills + eval scenarios only
-skillcheck summarize                         # per-scenario and per-skill scorecard
+pnpm exec plugincheck                        # skills + rules + manifests + MCP parity
+pnpm exec rulecheck                          # nonempty Markdown rules + links
+pnpm exec skillcheck lint                    # skills + eval scenarios only
+pnpm exec skillcheck summarize               # per-scenario and per-skill scorecard
 
 # one scenario, graded end to end; sweep runs them all
-skillcheck run evals/wat/basic --config provider.json \
+pnpm exec skillcheck run evals/wat/basic --config provider.json \
   --agent gateway/claude-opus-5-6#medium --judge gateway/claude-opus-5-6#medium
 
 # what a model does in a situation, with the rules and skills of a plugin folder
-skillcheck run behaviors/pr/watch --context ../plugin --config provider.json \
+pnpm exec skillcheck run behaviors/pr/watch --context ../plugin --config provider.json \
   --agent gateway/claude-opus-5-6#medium --judge gateway/claude-opus-5-6#medium
 ```
 
