@@ -358,33 +358,27 @@ export interface Trial {
 export type Verdict = { trials: Array<Trial> } | { error: string };
 
 interface EvalStats {
-  successes?: number;
-  failures?: number;
-  errors?: number;
+  successes: number;
+  failures: number;
+  errors: number;
+}
+
+function countOf(value: unknown): number {
+  if (value === undefined || value === null) {
+    return 0;
+  }
+
+  return typeof value === "number" ? value : Number.NaN;
 }
 
 function statsOf(value: unknown): EvalStats | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  const successes = value.successes;
-  const failures = value.failures;
-  const errors = value.errors;
-
-  if (
-    (successes !== undefined && typeof successes !== "number") ||
-    (failures !== undefined && typeof failures !== "number") ||
-    (errors !== undefined && typeof errors !== "number")
-  ) {
-    return undefined;
-  }
-
-  return {
-    ...(successes === undefined ? {} : { successes }),
-    ...(failures === undefined ? {} : { failures }),
-    ...(errors === undefined ? {} : { errors }),
-  };
+  return isRecord(value)
+    ? {
+        successes: countOf(value.successes),
+        failures: countOf(value.failures),
+        errors: countOf(value.errors),
+      }
+    : undefined;
 }
 
 const GRADED_REASONS = new Set([0, 1]);
@@ -488,9 +482,7 @@ function classifyRow(
 
   const graded =
     (typeof failureReason === "number" && GRADED_REASONS.has(failureReason)) ||
-    (stats !== undefined &&
-      (stats.errors ?? 0) === 0 &&
-      ((stats.failures ?? 0) > 0 || (stats.successes ?? 0) > 0));
+    (stats !== undefined && stats.errors === 0 && (stats.failures > 0 || stats.successes > 0));
 
   if (message !== "" && !graded) {
     return { error: message };
@@ -499,9 +491,9 @@ function classifyRow(
   if (
     !graded &&
     stats !== undefined &&
-    (stats.errors ?? 0) > 0 &&
-    (stats.successes ?? 0) === 0 &&
-    (stats.failures ?? 0) === 0
+    stats.errors > 0 &&
+    !(stats.successes > 0) &&
+    !(stats.failures > 0)
   ) {
     return { error: "promptfoo reported an errored test with nothing graded" };
   }

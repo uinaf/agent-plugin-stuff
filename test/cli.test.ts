@@ -1226,3 +1226,16 @@ test("classifyResult: malformed stats cannot hide a row error", () => {
 
   assert.deepEqual(verdict, { error: "provider failed" });
 });
+
+test("classifyResult: a malformed count cannot hide the error count", () => {
+  const verdict = classifyResult({
+    results: {
+      results: [graded(0.9, true)],
+      stats: { successes: "0", failures: 0, errors: 1 },
+    },
+  });
+
+  assert.deepEqual(verdict, {
+    error: "promptfoo reported an errored test with nothing graded",
+  });
+});
