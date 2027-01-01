@@ -30,16 +30,16 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
+    "prepare": "vp config --no-agent",
+    "format": "vp fmt",
     "verify": "vp run ready",
     "verify:full": "vp run --no-cache ready",
-    "prepare": "vp config --no-agent",
     "prepublishOnly": "vp pack"
   },
   "devDependencies": {
     "@types/node": "^26.6.2",
     "@uinaf/oxlint-config": "4.0.0",
     "promptfoo": "^0.128.0",
-    "vite": "catalog:",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
