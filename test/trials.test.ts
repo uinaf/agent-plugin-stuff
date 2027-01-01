@@ -2238,13 +2238,16 @@ test("repository start: refuses a malformed start.json", () => {
   }
 });
 
-test("run check: refuses a malformed checklist item", async () => {
+test("run check: refuses a malformed checklist item with the checklist path", async () => {
   const { default: runCheck } = await import("../src/run-check.ts");
   const dir = tmp("checklist-bad");
 
   try {
     const checklist = path.join(dir, "checklist.json");
-    fs.writeFileSync(checklist, JSON.stringify([{ name: "x" }]));
+    fs.writeFileSync(
+      checklist,
+      JSON.stringify([{ name: "x", max_score: 1, run: "true", protected: ["ok", 7] }]),
+    );
 
     await assert.rejects(
       () =>
@@ -2252,7 +2255,7 @@ test("run check: refuses a malformed checklist item", async () => {
           vars: { workdir: dir },
           config: { checklist, index: 0 },
         }),
-      /checklist\[0\]/,
+      (error: Error) => error.message === `${checklist}: invalid checklist`,
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

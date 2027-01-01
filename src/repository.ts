@@ -104,6 +104,15 @@ const inStart = (trialDir: string, tree: string, ...args: Array<string>): string
     {},
   );
 
+function isStart(value: unknown): value is Start {
+  return (
+    isRecord(value) &&
+    typeof value.base === "string" &&
+    typeof value.tree === "string" &&
+    isStringArray(value.skills)
+  );
+}
+
 function readStart(trialDir: string): Start | undefined {
   const file = path.join(trialDir, START);
 
@@ -113,16 +122,11 @@ function readStart(trialDir: string): Start | undefined {
 
   const raw = parseJson(fs.readFileSync(file, "utf8"));
 
-  if (
-    !isRecord(raw) ||
-    typeof raw.base !== "string" ||
-    typeof raw.tree !== "string" ||
-    !isStringArray(raw.skills)
-  ) {
+  if (!isStart(raw)) {
     throw new Error(`${file}: invalid start state`);
   }
 
-  return { base: raw.base, tree: raw.tree, skills: raw.skills };
+  return raw;
 }
 
 // SAFETY: grading reads this copy of the repository, because the agent can rewrite its own.

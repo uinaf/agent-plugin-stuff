@@ -1165,6 +1165,35 @@ test("summarize: refuses a scorecard row that is not a full result", () => {
   }
 });
 
+test("summarize: accepts a v5.0.0-shaped scorecard row", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-v500-scorecard-"));
+
+  try {
+    const dirs = stateDirs(root);
+    fs.mkdirSync(dirs.results, { recursive: true });
+    fs.mkdirSync(dirs.scorecards, { recursive: true });
+
+    const row = { ...entry("demo", "basic", 0.9), opencode_version: "2.6.7" };
+
+    const card = path.join(dirs.scorecards, `${new Date().toISOString().slice(0, 10)}.json`);
+
+    fs.writeFileSync(
+      card,
+      JSON.stringify({
+        ran_at: "2026-01-01T00:00:00.000Z",
+        skills_tree_sha: "sha1",
+        scenarios: [row],
+      }),
+    );
+    const r = runCli(["summarize", "--root", root]);
+    assert.equal(r.rc, 0, r.stderr);
+    const written = JSON.parse(fs.readFileSync(card, "utf8"));
+    assert.deepEqual(written.scenarios, [row]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("reduceResults: ignores malformed per-trial metadata", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-row-metadata-"));
 
