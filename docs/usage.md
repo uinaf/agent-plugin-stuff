@@ -120,7 +120,7 @@ that cannot read the scenario's criteria, the judge's files, or the mounted
 repository.
 
 ```sh
-docker build -t skillcheck:<version> --build-arg SKILLCHECK_VERSION=<version> container
+docker build -t skillcheck:<version> --build-arg NODE_VERSION="$(cat .node-version)" --build-arg SKILLCHECK_VERSION=<version> container
 docker run --rm --env-file <owner-only env file> \
   -v "$PWD:/srv/work:ro" -v "$PWD/.agent-plugin-stuff:/srv/work/.agent-plugin-stuff" \
   -v "$PWD/provider.json:/etc/skillcheck/opencode.json:ro" \

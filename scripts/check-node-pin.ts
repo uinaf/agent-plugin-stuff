@@ -1,11 +1,16 @@
 import { readFileSync } from "node:fs";
 
 const pin = readFileSync(".node-version", "utf8").trim();
-const tag = /^FROM node:([0-9.]+)-/mu.exec(readFileSync("container/Dockerfile", "utf8"))?.[1];
+const dockerfile = readFileSync("container/Dockerfile", "utf8");
 
-if (tag !== pin) {
+if (!/^FROM node:\$\{NODE_VERSION\}-/mu.test(dockerfile)) {
   console.error(
-    `container/Dockerfile uses node:${tag ?? "<missing>"}, but .node-version pins ${pin}`,
+    "container/Dockerfile must use FROM node:${NODE_VERSION}-... and take NODE_VERSION from .node-version",
   );
+  process.exitCode = 1;
+}
+
+if (!pin) {
+  console.error(".node-version must pin a Node version");
   process.exitCode = 1;
 }
