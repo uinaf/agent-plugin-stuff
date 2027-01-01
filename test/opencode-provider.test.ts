@@ -202,7 +202,7 @@ test("assertModel: an unknown variant fails without a usable endpoint or the key
 
 test("opencodeVersion: read from the command, undefined when it is absent", () => {
   vi.stubEnv("PATH", fakeOpencode(dir));
-  assert.equal(opencodeVersion(), "2.6.7");
+  assert.equal(opencodeVersion(), "2.99.99");
   vi.stubEnv("PATH", path.join(dir, "empty"));
   assert.equal(opencodeVersion(), undefined);
 });

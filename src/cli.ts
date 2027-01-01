@@ -240,6 +240,16 @@ function missing(lines: Array<string>): never {
   process.exit(2);
 }
 
+export function supportsEvalCommand(version: string | undefined): version is string {
+  if (version === undefined) {
+    return false;
+  }
+
+  const major = Number(version.split(".", 1)[0]);
+
+  return Number.isInteger(major) && major >= 2;
+}
+
 function preflight(opts: RunOptions): string {
   if (resolvePackageDir("promptfoo") === undefined) {
     const range = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"))
@@ -257,9 +267,9 @@ function preflight(opts: RunOptions): string {
 
   const version = opencodeVersion();
 
-  if (version === undefined || !version.startsWith("2.")) {
+  if (!supportsEvalCommand(version)) {
     missing([
-      `missing eval command: opencode 2${version === undefined ? "" : `, found ${version}`}`,
+      `missing eval command: opencode 2 or later${version === undefined ? "" : `, found ${version}`}`,
       "",
       "Evals run OpenCode with a private HOME, so PATH must hold the binary itself,",
       "not a version-manager shim that needs your own HOME:",
