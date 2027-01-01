@@ -368,10 +368,22 @@ function statsOf(value: unknown): EvalStats | undefined {
     return undefined;
   }
 
+  const successes = value.successes;
+  const failures = value.failures;
+  const errors = value.errors;
+
+  if (
+    (successes !== undefined && typeof successes !== "number") ||
+    (failures !== undefined && typeof failures !== "number") ||
+    (errors !== undefined && typeof errors !== "number")
+  ) {
+    return undefined;
+  }
+
   return {
-    ...(typeof value.successes === "number" ? { successes: value.successes } : {}),
-    ...(typeof value.failures === "number" ? { failures: value.failures } : {}),
-    ...(typeof value.errors === "number" ? { errors: value.errors } : {}),
+    ...(successes === undefined ? {} : { successes }),
+    ...(failures === undefined ? {} : { failures }),
+    ...(errors === undefined ? {} : { errors }),
   };
 }
 

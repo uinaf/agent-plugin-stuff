@@ -2295,3 +2295,25 @@ test("skill evidence: malformed tool call output is ignored", async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("run check: a missing checklist item is a grading error", async () => {
+  const { default: runCheck } = await import("../src/run-check.ts");
+  const dir = tmp("checklist-missing");
+
+  try {
+    const checklist = path.join(dir, "checklist.json");
+    fs.writeFileSync(checklist, JSON.stringify([{ name: "x", max_score: 1, run: "true" }]));
+
+    const grade = await runCheck("", {
+      vars: { workdir: dir },
+      config: { checklist, index: 1 },
+    });
+
+    assert.equal(grade.pass, false);
+    assert.equal(grade.score, 0);
+    assert.deepEqual(grade.metadata, { graderError: true });
+    assert.equal(grade.reason, `${checklist}: checklist[1] is missing`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

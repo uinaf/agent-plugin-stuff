@@ -125,17 +125,17 @@ export default async function runCheck(_output: string, context: CheckContext): 
   const items = decodeChecklist(checklist);
   const item = items[index];
 
-  if (item === undefined) {
-    throw new Error(`${checklist}: checklist[${index}] is missing`);
-  }
-
   try {
+    if (item === undefined) {
+      throw new Error(`checklist[${index}] is missing`);
+    }
+
     return await checkTurn(() => runItem(item, item.run ?? "exit 1", context.vars.workdir));
   } catch (error) {
     return {
       pass: false,
       score: 0,
-      reason: `${item.name}: ${error instanceof Error ? error.message : String(error)}`,
+      reason: `${item?.name ?? checklist}: ${error instanceof Error ? error.message : String(error)}`,
       metadata: { graderError: true },
     };
   }

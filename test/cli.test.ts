@@ -1213,3 +1213,16 @@ test("reduceResults: ignores malformed per-trial metadata", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("classifyResult: malformed stats cannot hide a row error", () => {
+  const row = graded(0.9, true, { error: "provider failed" });
+
+  const verdict = classifyResult({
+    results: {
+      results: [row],
+      stats: { successes: 1, failures: 0, errors: "0" },
+    },
+  });
+
+  assert.deepEqual(verdict, { error: "provider failed" });
+});
