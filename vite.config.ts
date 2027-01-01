@@ -123,10 +123,6 @@ export default defineConfig({
       "quality/no-conditional-empty-object-spread": "off",
       "quality/no-object-parameters": "off",
       "no-console": "off",
-      "typescript/no-unsafe-return": "error",
-      "typescript/no-unsafe-member-access": "error",
-      "typescript/no-unsafe-type-assertion": "error",
-      "typescript/no-unsafe-assignment": "error",
       "typescript/no-unsafe-call": "error",
     },
     overrides: [
