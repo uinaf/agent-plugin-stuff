@@ -12,6 +12,7 @@ import {
   reduceResults,
   resolveRoot,
   stateDirs,
+  supportsEvalCommand,
   toolVersion,
   treeShaOf,
 } from "../src/cli.ts";
@@ -195,7 +196,7 @@ function writeMeta(dir: string, name: string, meta: object = {}): void {
       judge: JUDGE,
       trials: 1,
       isolated: false,
-      opencode_version: "2.6.7",
+      opencode_version: "2.99.99",
       ...meta,
     }),
   );
@@ -358,6 +359,13 @@ test("reduceResults: empty directory", () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("supportsEvalCommand accepts OpenCode 2 and later", () => {
+  assert.equal(supportsEvalCommand(undefined), false);
+  assert.equal(supportsEvalCommand("1.2.3"), false);
+  assert.equal(supportsEvalCommand("2.99.99"), true);
+  assert.equal(supportsEvalCommand("3.0.0"), true);
+});
+
 test("parsePositiveInt validates values", () => {
   assert.equal(parsePositiveInt("--trials", "80"), 80);
 
@@ -430,13 +438,13 @@ test("run and sweep stop before an eval when OpenCode cannot run the models", ()
 
       const absent = runCli(args, { ...env, PATH: "/usr/bin:/bin" });
       assert.equal(absent.rc, 2);
-      assert.match(absent.stderr, /^missing eval command: opencode 2\n/);
+      assert.match(absent.stderr, /^missing eval command: opencode 2 or later\n/);
       assert.match(absent.stderr, /npm install --global @opencode\/cli/);
 
       const old = path.join(root, "old");
-      const outdated = runCli(args, { ...env, PATH: fakeOpencode(old, "", "1.18.4") });
+      const outdated = runCli(args, { ...env, PATH: fakeOpencode(old, "", "1.2.3") });
       assert.equal(outdated.rc, 2);
-      assert.match(outdated.stderr, /^missing eval command: opencode 2, found 1\.18\.4$/m);
+      assert.match(outdated.stderr, /^missing eval command: opencode 2 or later, found 1\.2\.3$/m);
     }
 
     assert.equal(fs.existsSync(path.join(root, ".agent-plugin-stuff")), false);
@@ -542,7 +550,7 @@ function entry(skill: string, scenario: string, score: number, sha = "sha1"): Sc
     required_failed: {},
     judge: JUDGE,
     isolated: false,
-    opencode_version: "2.6.7",
+    opencode_version: "2.99.99",
     latency_ms: 1000,
     steps: 1,
     tool_calls: 0,

@@ -521,7 +521,7 @@ function seed(rows: Array<{ name: string; context_sha?: string; skills_tree_sha?
         }),
         [`${i}.meta.json`]: JSON.stringify({
           ...{ topic, scenario, variant, agent: AGENT, judge: JUDGE, trials: 1, isolated: false },
-          ...{ context_sha: "c1", skills_tree_sha: "sha1", opencode_version: "2.6.7", ...meta },
+          ...{ context_sha: "c1", skills_tree_sha: "sha1", opencode_version: "2.99.99", ...meta },
         }),
       },
       results,
@@ -552,7 +552,7 @@ function skillRow(over: object = {}) {
     ...{ skill: "demo", scenario: "basic", agent: AGENT, variant: "auto", skill_use: "required" },
     ...{ skills_tree_sha: "old", trials: 3, pass: true, passes: 3, pass_rate: 1, score: 0.9 },
     ...{ score_min: 0.9, score_spread: 0, required_failed: {}, skill_used: 3, skill_used_rate: 1 },
-    ...{ noisy: false, judge: "mock/other-judge", isolated: false, opencode_version: "2.6.7" },
+    ...{ noisy: false, judge: "mock/other-judge", isolated: false, opencode_version: "2.99.99" },
     ...{ latency_ms: 1, steps: 1, tool_calls: 0, skills_loaded: {}, left_running: 0 },
     ...{ tokens: { peak_step_input: 1000 }, judge_tokens: 0, cost: 0 },
     ...over,
@@ -609,7 +609,7 @@ test("formatBehaviorTable: no context first, a gap where one did not run, every 
     ...{ topic: "pr", scenario: "watch", agent: "p/m", variant: "none", context_sha: "c" },
     ...{ trials: 5, pass: false, passes: 2, pass_rate: 0.4, score: 0.4, score_min: 0 },
     ...{ score_spread: 1, required_failed: {}, required: [MERGED, "closed it"], noisy: true },
-    ...{ judge: JUDGE, isolated: true, skills_tree_sha: "s", opencode_version: "2.6.7" },
+    ...{ judge: JUDGE, isolated: true, skills_tree_sha: "s", opencode_version: "2.99.99" },
     ...{ latency_ms: 1, steps: 1, tool_calls: 1, skills_loaded: {}, left_running: 0 },
     tokens: {
       ...{ first_step_input: 0, peak_step_input: 0, fresh_input: 0 },

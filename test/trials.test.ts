@@ -248,7 +248,7 @@ test("reduceResults: a k-trial result becomes one row of means per trial", () =>
         judge: JUDGE,
         trials: 3,
         isolated: true,
-        opencode_version: "2.6.7",
+        opencode_version: "2.99.99",
       }),
     );
     const [e] = reduceResults(dir, false).entries;
@@ -272,7 +272,7 @@ test("reduceResults: a k-trial result becomes one row of means per trial", () =>
       noisy: true,
       judge: JUDGE,
       isolated: true,
-      opencode_version: "2.6.7",
+      opencode_version: "2.99.99",
       latency_ms: 1000,
       steps: 3.6667,
       tool_calls: 2.6667,
@@ -310,7 +310,7 @@ const scored = (
   ...aggregateTrials([{ score, pass: score >= 0.7, skillUsed: variant !== "control" }]),
   judge: JUDGE,
   isolated: false,
-  opencode_version: "2.6.7",
+  opencode_version: "2.99.99",
   latency_ms: 0,
   steps: 1,
   tool_calls: 0,
@@ -502,7 +502,7 @@ if (model.startsWith("mock/judge-model")) {
       const [e] = reduceResults(results, false).entries;
       assert.deepEqual(
         [e.agent, e.judge, e.variant, e.trials, e.score, e.skill_used, e.opencode_version],
-        [AGENT, `${JUDGE}#low`, "auto", 2, 1, 2, "2.6.7"],
+        [AGENT, `${JUDGE}#low`, "auto", 2, 1, 2, "2.99.99"],
       );
       assert.deepEqual(
         [e.steps, e.tool_calls, e.tokens.peak_step_input, e.tokens.output, e.judge_tokens, e.cost],
@@ -597,7 +597,7 @@ function writeGraded(
       judge,
       trials,
       isolated: false,
-      opencode_version: "2.6.7",
+      opencode_version: "2.99.99",
     }),
   );
 }

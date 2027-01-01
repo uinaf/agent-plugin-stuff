@@ -25,7 +25,7 @@ export function providerConfig(dir: string): string {
   return file;
 }
 
-export function fakeOpencode(dir: string, body = "finish();", version = "2.6.7"): string {
+export function fakeOpencode(dir: string, body = "finish();", version = "2.99.99"): string {
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(
