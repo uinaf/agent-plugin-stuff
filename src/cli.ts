@@ -240,8 +240,10 @@ function missing(lines: Array<string>): never {
   process.exit(2);
 }
 
-export function supportsEvalCommand(version: string | undefined): boolean {
-  if (version === undefined) return false;
+export function supportsEvalCommand(version: string | undefined): version is string {
+  if (version === undefined) {
+    return false;
+  }
 
   const major = Number(version.split(".", 1)[0]);
 
