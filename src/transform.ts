@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { get, isStringRecord, parseJson } from "./json.ts";
 import type { ToolCall } from "./opencode-provider.ts";
 import { changesSinceStart } from "./repository.ts";
 import type { Changes } from "./repository.ts";
@@ -69,7 +70,7 @@ function withoutSkills(command: string, skills: Array<string>, work: Array<strin
 
 function commandList(calls: Array<ToolCall>, skills: Array<string>, work: Array<string>): string {
   const lines = calls.flatMap(({ name, input, exit, is_error: failed }) => {
-    const command = (input as { command?: unknown } | null | undefined)?.command;
+    const command = get(input, "command");
 
     if (name !== "shell" || typeof command !== "string") {
       return [];
@@ -126,9 +127,11 @@ export default function transform(output: string, context: TransformContext): st
     return repositoryReport(output, changes, context.metadata?.toolCalls ?? []);
   }
 
-  const manifest: Record<string, string> = JSON.parse(
-    fs.readFileSync(context.vars.manifest, "utf8"),
-  );
+  const manifest = parseJson(fs.readFileSync(context.vars.manifest, "utf8"));
+
+  if (!isStringRecord(manifest)) {
+    throw new Error(`${context.vars.manifest}: manifest must map paths to hashes`);
+  }
 
   const sections: Array<{ rel: string; text: string }> = [];
   const visited = new Set<string>();

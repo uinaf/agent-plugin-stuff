@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { isArray, isRecord, isStringArray, parseJson } from "./json.ts";
 import { restoreStart } from "./repository.ts";
 import {
   agentIds,
@@ -97,18 +98,44 @@ async function runItem(item: ChecklistItem, command: string, workdir: string): P
   }
 }
 
+function isChecklistItem(value: unknown): value is ChecklistItem {
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    typeof value.max_score === "number" &&
+    (value.run === undefined || typeof value.run === "string") &&
+    (value.description === undefined || typeof value.description === "string") &&
+    (value.required === undefined || typeof value.required === "boolean") &&
+    (value.protected === undefined || isStringArray(value.protected))
+  );
+}
+
+function decodeChecklist(file: string): Array<ChecklistItem> {
+  const raw = parseJson(fs.readFileSync(file, "utf8"));
+
+  if (!isArray(raw) || !raw.every(isChecklistItem)) {
+    throw new Error(`${file}: invalid checklist`);
+  }
+
+  return raw;
+}
+
 export default async function runCheck(_output: string, context: CheckContext): Promise<Grade> {
   const { checklist, index } = context.config;
-  const items: Array<ChecklistItem> = JSON.parse(fs.readFileSync(checklist, "utf8"));
+  const items = decodeChecklist(checklist);
   const item = items[index];
 
   try {
+    if (item === undefined) {
+      throw new Error(`checklist[${index}] is missing`);
+    }
+
     return await checkTurn(() => runItem(item, item.run ?? "exit 1", context.vars.workdir));
   } catch (error) {
     return {
       pass: false,
       score: 0,
-      reason: `${item.name}: ${error instanceof Error ? error.message : String(error)}`,
+      reason: `${item?.name ?? checklist}: ${error instanceof Error ? error.message : String(error)}`,
       metadata: { graderError: true },
     };
   }

@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isRecord } from "./json.ts";
 import {
   agentIds,
   agentTurn,
@@ -77,10 +78,6 @@ const PERMISSIONS = {
   judge: [{ action: "*", resource: "*", effect: "deny" }],
 };
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function loadProvider(file: string, model: string): ProviderConfig {
   const source = fs.readFileSync(file, "utf8");
   let parsed: unknown;
@@ -94,7 +91,7 @@ export function loadProvider(file: string, model: string): ProviderConfig {
     });
   }
 
-  if (!record(parsed) || !record(parsed.providers)) {
+  if (!isRecord(parsed) || !isRecord(parsed.providers)) {
     throw new Error(`${file} must be a JSON object with "providers"`);
   }
 
@@ -109,7 +106,7 @@ export function loadProvider(file: string, model: string): ProviderConfig {
   const id = model.slice(0, model.indexOf("/"));
   const entry = parsed.providers[id];
 
-  if (!record(entry)) {
+  if (!isRecord(entry)) {
     throw new Error(`${file} has no provider "${id}" for ${model}`);
   }
 
@@ -144,20 +141,21 @@ export function loadProvider(file: string, model: string): ProviderConfig {
       return `{env:${variable}}`;
     });
 
-  const provider: Record<string, unknown> = JSON.parse(
-    JSON.stringify(entry),
-    (key, value: unknown) => {
-      if (typeof value !== "string") {
-        return value;
-      }
+  const provider: unknown = JSON.parse(JSON.stringify(entry), (key, value: unknown) => {
+    if (typeof value !== "string") {
+      return value;
+    }
 
-      if (key === "apiKey" && !/\{(?:env|file):[^}]+\}/.test(value)) {
-        throw new Error(`${file}: apiKey must be {env:NAME} or {file:PATH}`);
-      }
+    if (key === "apiKey" && !/\{(?:env|file):[^}]+\}/.test(value)) {
+      throw new Error(`${file}: apiKey must be {env:NAME} or {file:PATH}`);
+    }
 
-      return resolve(value);
-    },
-  );
+    return resolve(value);
+  });
+
+  if (!isRecord(provider)) {
+    throw new Error(`${file}: provider "${id}" is not an object`);
+  }
 
   return { providers: { [id]: provider }, env, secrets };
 }
@@ -270,13 +268,27 @@ export function opencodeVersion(): string | undefined {
 export function assertModel(flag: string, file: string, model: string): void {
   const unusable: Record<string, string> = { baseURL: "http://[", apiKey: "none" };
 
-  const offline: ProviderConfig["providers"] = JSON.parse(
+  const offlineRaw: unknown = JSON.parse(
     JSON.stringify(loadProvider(file, model).providers),
     (key, value: unknown) => unusable[key] ?? value,
   );
 
+  if (!isRecord(offlineRaw)) {
+    throw new Error(`${file}: providers must be an object`);
+  }
+
+  const offline: ProviderConfig["providers"] = {};
+
+  for (const [id, entry] of Object.entries(offlineRaw)) {
+    if (!isRecord(entry)) {
+      throw new Error(`${file}: provider "${id}" is not an object`);
+    }
+
+    offline[id] = entry;
+  }
+
   for (const entry of Object.values(offline)) {
-    entry.settings = { ...(record(entry.settings) ? entry.settings : {}), ...unusable };
+    entry.settings = { ...(isRecord(entry.settings) ? entry.settings : {}), ...unusable };
   }
 
   const { stdout, stderr } = probe(runArgs(model), offline);
@@ -285,9 +297,9 @@ export function assertModel(flag: string, file: string, model: string): void {
     .split("\n")
     .filter((line) => line.startsWith("{"))
     .map((line): unknown => JSON.parse(line))
-    .find((event) => record(event) && event.type === "error");
+    .find((event) => isRecord(event) && event.type === "error");
 
-  if (!record(failure) || !record(failure.error)) {
+  if (!isRecord(failure) || !isRecord(failure.error)) {
     throw new Error(
       `${flag} ${model}: opencode did not start: ${stderr.trim() || "no diagnostics"}`,
     );
@@ -308,7 +320,7 @@ function chatText(prompt: string): string {
   }
 
   const contents = Array.isArray(parsed)
-    ? parsed.map((message: unknown) => (record(message) ? message.content : undefined))
+    ? parsed.map((message: unknown) => (isRecord(message) ? message.content : undefined))
     : [];
 
   return contents.length > 0 && contents.every((content) => typeof content === "string")
@@ -317,7 +329,7 @@ function chatText(prompt: string): string {
 }
 
 function exitCode(metadata: unknown): number | undefined {
-  const result = record(metadata) && record(metadata.metadata) ? metadata.metadata : {};
+  const result = isRecord(metadata) && isRecord(metadata.metadata) ? metadata.metadata : {};
 
   return typeof result.exit === "number" ? result.exit : undefined;
 }
@@ -363,12 +375,12 @@ class Transcript {
   consume(line: string): void {
     const event: unknown = JSON.parse(line);
 
-    if (!record(event)) {
+    if (!isRecord(event)) {
       throw new Error("event is not an object");
     }
 
     const type = string(event.type, "event type");
-    const part = record(event.part) ? event.part : {};
+    const part = isRecord(event.part) ? event.part : {};
 
     if (type === "background_wait") {
       return;
@@ -382,7 +394,7 @@ class Transcript {
       this.output = (continues ? this.output : "") + string(part.text, "text");
       this.message = message;
     } else if (type === "tool_use") {
-      const state = record(part.state) ? part.state : {};
+      const state = isRecord(part.state) ? part.state : {};
       const status = string(state.status, "tool status");
       const exit = exitCode(state.metadata);
       this.toolCalls.push({
@@ -393,8 +405,8 @@ class Transcript {
         is_error: status !== "completed",
       });
     } else if (type === "step_finish") {
-      const tokens = record(part.tokens) ? part.tokens : {};
-      const cache = record(tokens.cache) ? tokens.cache : {};
+      const tokens = isRecord(part.tokens) ? part.tokens : {};
+      const cache = isRecord(tokens.cache) ? tokens.cache : {};
       const fresh = count(tokens.input, "input tokens");
       const written = count(cache.write, "cache writes");
       const cached = count(cache.read, "cache reads");
@@ -413,7 +425,7 @@ class Transcript {
       usage.output +=
         count(tokens.output, "output tokens") + count(tokens.reasoning, "reasoning tokens");
     } else if (type === "error") {
-      const error = record(event.error) ? event.error : {};
+      const error = isRecord(event.error) ? event.error : {};
       this.failure = String(error.message ?? error.type ?? "unknown error");
     }
   }

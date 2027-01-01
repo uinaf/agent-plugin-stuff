@@ -28,6 +28,7 @@ import {
 } from "../src/scenario.ts";
 import type { RunOptions, Variant } from "../src/scenario.ts";
 import { lintSkills } from "../src/lint.ts";
+import { restoreStart } from "../src/repository.ts";
 import { AGENT, fakeOpencode, JUDGE, KEY, providerConfig } from "./opencode.ts";
 
 const here = import.meta.dirname;
@@ -2207,6 +2208,111 @@ test("workdir/: the judge sees the diff and the commands, whatever the agent did
     assert.match(survived, /AGENT RAN .*===\n\(none\)/);
     assert.match(survived, /TRUNCATED: showing 16000 of \d+ chars[\s\S]*\+echo 42/);
     assert.match(survived, /=== NOT IN THE DIFF ===\n[\s\S]*nested/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("criteria: a non-string context is rejected", () => {
+  const dir = tmp("criteria-context");
+
+  try {
+    const { scenarioDir, amend } = demoRoot(dir);
+    amend({ context: 42 });
+    assert.throws(() => loadScenario(scenarioDir), /context must be a string/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("repository start: refuses a malformed start.json", () => {
+  const dir = tmp("start-state");
+
+  try {
+    const workdir = path.join(dir, "workdir");
+    fs.mkdirSync(workdir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "start.json"), "{}");
+    assert.throws(() => restoreStart(workdir, workdir, []), /start\.json/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run check: refuses a malformed checklist item with the checklist path", async () => {
+  const { default: runCheck } = await import("../src/run-check.ts");
+  const dir = tmp("checklist-bad");
+
+  try {
+    const checklist = path.join(dir, "checklist.json");
+    fs.writeFileSync(
+      checklist,
+      JSON.stringify([{ name: "x", max_score: 1, run: "true", protected: ["ok", 7] }]),
+    );
+
+    await assert.rejects(
+      () =>
+        runCheck("", {
+          vars: { workdir: dir },
+          config: { checklist, index: 0 },
+        }),
+      (error: Error) => error.message === `${checklist}: invalid checklist`,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("skill evidence: malformed tool call output is ignored", async () => {
+  const { default: assertSkillUsed } = await import("../src/skill-evidence.ts");
+  const dir = tmp("evidence-bad-output");
+
+  try {
+    const workdir = path.join(dir, "workdir");
+    const installed = path.join(workdir, ".opencode", "skills", "demo", "SKILL.md");
+    fs.mkdirSync(path.dirname(installed), { recursive: true });
+    fs.writeFileSync(
+      installed,
+      "---\nname: demo\ndescription: A skill with a long enough opening line for evidence.\n---\n",
+    );
+
+    const result = assertSkillUsed("", {
+      vars: { workdir },
+      config: { skill: "demo", required: true },
+      metadata: {
+        toolCalls: [
+          {
+            name: "shell",
+            input: { command: "cat .opencode/skills/demo/SKILL.md" },
+            output: 42,
+            is_error: false,
+          },
+        ],
+      },
+    });
+
+    assert.equal(result.pass, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run check: a missing checklist item is a grading error", async () => {
+  const { default: runCheck } = await import("../src/run-check.ts");
+  const dir = tmp("checklist-missing");
+
+  try {
+    const checklist = path.join(dir, "checklist.json");
+    fs.writeFileSync(checklist, JSON.stringify([{ name: "x", max_score: 1, run: "true" }]));
+
+    const grade = await runCheck("", {
+      vars: { workdir: dir },
+      config: { checklist, index: 1 },
+    });
+
+    assert.equal(grade.pass, false);
+    assert.equal(grade.score, 0);
+    assert.deepEqual(grade.metadata, { graderError: true });
+    assert.equal(grade.reason, `${checklist}: checklist[1] is missing`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { get, isRecord, isStringArray, parseJson } from "./json.ts";
 import {
   agentIds,
   giveToAgent,
@@ -103,10 +104,29 @@ const inStart = (trialDir: string, tree: string, ...args: Array<string>): string
     {},
   );
 
+function isStart(value: unknown): value is Start {
+  return (
+    isRecord(value) &&
+    typeof value.base === "string" &&
+    typeof value.tree === "string" &&
+    isStringArray(value.skills)
+  );
+}
+
 function readStart(trialDir: string): Start | undefined {
   const file = path.join(trialDir, START);
 
-  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
+  if (!fs.existsSync(file)) {
+    return undefined;
+  }
+
+  const raw = parseJson(fs.readFileSync(file, "utf8"));
+
+  if (!isStart(raw)) {
+    throw new Error(`${file}: invalid start state`);
+  }
+
+  return raw;
 }
 
 // SAFETY: grading reads this copy of the repository, because the agent can rewrite its own.
@@ -162,7 +182,7 @@ export function changesSinceStart(workdir: string): Changes | undefined {
   try {
     inStart(trialDir, workdir, "add", "--all", "--ignore-errors");
   } catch (error) {
-    unread = String((error as { stderr?: unknown }).stderr ?? error).trim();
+    unread = String(get(error, "stderr") ?? error).trim();
   }
 
   const how = ["--cached", "--stat=200", "--patch", "--no-ext-diff", "--no-textconv"];

@@ -460,3 +460,14 @@ test("an aborted eval stops its run", async () => {
   assert.deepEqual(await response, { error: "opencode run aborted" });
   assert.equal(fs.existsSync(TMPDIR), false);
 });
+
+test("unknown event kinds and extra fields are ignored", async () => {
+  const result = await call(`
+    emit({ type: "future_event", extra: 1 });
+    emit({ type: "text", part: { messageID: "m1", text: "ok", extra: true }, extra: 2 });
+    finish("stop", { input: 1, extra: "ignored" });
+  `);
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.output, "ok");
+});

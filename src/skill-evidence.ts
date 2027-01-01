@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { get, isArray, isRecord } from "./json.ts";
 import type { ToolCall } from "./opencode-provider.ts";
 
 interface EvidenceContext {
@@ -21,15 +22,51 @@ function real(file: string): string | undefined {
   }
 }
 
-const completedCalls = (value: unknown): Array<ToolCall> =>
-  Array.isArray(value)
-    ? value.filter(
-        (c): c is ToolCall => c !== null && typeof c === "object" && c.is_error === false,
-      )
-    : [];
+function completedCall(value: unknown): ToolCall | undefined {
+  if (!isRecord(value) || value.is_error !== false || typeof value.name !== "string") {
+    return undefined;
+  }
 
-const inputOf = (call: ToolCall, key: string): unknown =>
-  (call.input as Record<string, unknown> | null | undefined)?.[key];
+  const output = value.output;
+
+  if (output !== undefined && typeof output !== "string") {
+    return undefined;
+  }
+
+  const exit = value.exit;
+
+  if (exit !== undefined && typeof exit !== "number") {
+    return undefined;
+  }
+
+  return {
+    name: value.name,
+    input: value.input,
+    ...(output === undefined ? {} : { output }),
+    ...(exit === undefined ? {} : { exit }),
+    is_error: false,
+  };
+}
+
+const completedCalls = (value: unknown): Array<ToolCall> => {
+  if (!isArray(value)) {
+    return [];
+  }
+
+  const calls: Array<ToolCall> = [];
+
+  for (const item of value) {
+    const call = completedCall(item);
+
+    if (call !== undefined) {
+      calls.push(call);
+    }
+  }
+
+  return calls;
+};
+
+const inputOf = (call: ToolCall, key: string): unknown => get(call.input, key);
 
 export function skillEvidence(context: EvidenceContext): string | undefined {
   const skill = context.config?.skill;
