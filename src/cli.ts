@@ -21,6 +21,7 @@ import {
   variantFor,
 } from "./scenario.ts";
 import type { RunOptions, SkillUse, Variant } from "./scenario.ts";
+import { get, isArray, isRecord, isStringArray, parseJson } from "./json.ts";
 import { isIsolated } from "./sandbox.ts";
 
 const here = import.meta.dirname;
@@ -28,8 +29,24 @@ const packageDir = path.resolve(here, "..");
 
 const selfExt = path.extname(import.meta.filename);
 
-export function toolVersion(): string {
-  return JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8")).version;
+function readPackageJson(file: string): Record<string, unknown> {
+  const parsed = parseJson(fs.readFileSync(file, "utf8"));
+
+  if (!isRecord(parsed)) {
+    throw new Error(`${file} is not a JSON object`);
+  }
+
+  return parsed;
+}
+
+export function toolVersion(file = path.join(packageDir, "package.json")): string {
+  const version = readPackageJson(file).version;
+
+  if (typeof version !== "string") {
+    throw new Error(`${file} has no version string`);
+  }
+
+  return version;
 }
 
 export function parsePositiveInt(flag: string, raw: string): number {
@@ -93,8 +110,22 @@ export function parseArgs(argv: Array<string>): {
   return { positional, flags };
 }
 
+function flagString(flags: Map<string, string | true>, flag: string): string | undefined {
+  const value = flags.get(flag);
+
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (typeof value !== "string") {
+    throw new Error(`${flag} needs a value`);
+  }
+
+  return value;
+}
+
 export function resolveRoot(flags: Map<string, string | true>): string {
-  return path.resolve((flags.get("--root") as string | undefined) ?? process.cwd());
+  return path.resolve(flagString(flags, "--root") ?? process.cwd());
 }
 
 export function resolveLintRoot(argv: Array<string>, command: string): string {
@@ -193,7 +224,7 @@ export function runOptions(flags: Map<string, string | true>): RunOptions {
     config: path.resolve(config),
     ...installation(flags),
     trials: flags.has("--trials")
-      ? parsePositiveInt("--trials", flags.get("--trials") as string)
+      ? parsePositiveInt("--trials", flagString(flags, "--trials") ?? "")
       : 1,
   };
 }
@@ -252,8 +283,12 @@ export function supportsEvalCommand(version: string | undefined): version is str
 
 function preflight(opts: RunOptions): string {
   if (resolvePackageDir("promptfoo") === undefined) {
-    const range = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"))
-      .peerDependencies.promptfoo;
+    const manifest = readPackageJson(path.join(packageDir, "package.json"));
+    const range = get(get(manifest, "peerDependencies"), "promptfoo");
+
+    if (typeof range !== "string") {
+      throw new Error(`${path.join(packageDir, "package.json")} has no peerDependencies.promptfoo`);
+    }
 
     missing([
       "missing eval package: promptfoo",
@@ -295,8 +330,8 @@ function promptfooEntry(): string {
     throw new Error("promptfoo is not installed");
   }
 
-  const bin: unknown = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).bin;
-  const rel = typeof bin === "string" ? bin : (bin as Record<string, string> | null)?.promptfoo;
+  const bin = readPackageJson(path.join(dir, "package.json")).bin;
+  const rel = typeof bin === "string" ? bin : get(bin, "promptfoo");
 
   if (typeof rel !== "string") {
     throw new Error(`promptfoo at ${dir} declares no bin`);
@@ -328,13 +363,16 @@ interface EvalStats {
   errors?: number;
 }
 
-interface Component {
-  score?: unknown;
-  pass?: unknown;
-  assertion?: { type?: unknown; metric?: unknown; config?: { required?: unknown } | null } | null;
-  metadata?: { assertionSet?: { type?: unknown }; graderError?: unknown } | null;
-  reason?: unknown;
-  componentResults?: unknown;
+function statsOf(value: unknown): EvalStats | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  return {
+    ...(typeof value.successes === "number" ? { successes: value.successes } : {}),
+    ...(typeof value.failures === "number" ? { failures: value.failures } : {}),
+    ...(typeof value.errors === "number" ? { errors: value.errors } : {}),
+  };
 }
 
 const GRADED_REASONS = new Set([0, 1]);
@@ -344,15 +382,28 @@ const ERRORED_REASON = 2;
 
 type Tested = "skill" | "behavior";
 
+function resultRowsOf(raw: unknown): Array<unknown> | undefined {
+  const rows = get(get(raw, "results"), "results");
+
+  return isArray(rows) ? rows : undefined;
+}
+
+const metadataOf = (row: unknown): unknown => get(get(row, "response"), "metadata");
+
+function numberAt(value: unknown, key: string): number | undefined {
+  const field = get(value, key);
+
+  return typeof field === "number" ? field : undefined;
+}
+
 export function classifyResult(
   raw: unknown,
   expectedTrials?: number,
   tested: Tested = "skill",
 ): Verdict {
-  const root = raw as { results?: { results?: unknown; stats?: EvalStats | null } } | undefined;
-  const rows = root?.results?.results;
+  const rows = resultRowsOf(raw);
 
-  if (!Array.isArray(rows) || rows.length === 0) {
+  if (rows === undefined || rows.length === 0) {
     return { error: "promptfoo output carried no result" };
   }
 
@@ -360,7 +411,7 @@ export function classifyResult(
     return { error: `promptfoo returned ${rows.length} of ${expectedTrials} trials` };
   }
 
-  const stats = rows.length === 1 ? (root?.results?.stats ?? undefined) : undefined;
+  const stats = rows.length === 1 ? statsOf(get(get(raw, "results"), "stats")) : undefined;
   const trials: Array<Trial> = [];
 
   for (const [i, row] of rows.entries()) {
@@ -376,24 +427,32 @@ export function classifyResult(
   return { trials };
 }
 
-interface GradedRow {
-  error?: unknown;
-  score?: unknown;
-  success?: unknown;
-  failureReason?: unknown;
-  gradingResult?: { componentResults?: unknown } | null;
+const componentsOf = (value: unknown): Array<unknown> => (isArray(value) ? value : []);
+
+function findComponent(
+  components: Array<unknown>,
+  matches: (component: Record<string, unknown>) => boolean,
+): Record<string, unknown> | undefined {
+  for (const component of components) {
+    if (isRecord(component) && matches(component)) {
+      return component;
+    }
+  }
+
+  return undefined;
 }
 
-const componentsOf = (value: unknown): Array<Component | null> =>
-  Array.isArray(value) ? value : [];
+const gradingComponents = (row: unknown): Array<unknown> =>
+  componentsOf(get(get(row, "gradingResult"), "componentResults"));
 
-const checklistOf = (row: GradedRow): Component | null | undefined =>
-  componentsOf(row.gradingResult?.componentResults).find(
-    (c) => c?.metadata?.assertionSet?.type === "assert-set",
+const checklistOf = (row: unknown): Record<string, unknown> | undefined =>
+  findComponent(
+    gradingComponents(row),
+    (c) => get(get(get(c, "metadata"), "assertionSet"), "type") === "assert-set",
   );
 
-function requiredName(item: Component | null): Array<string> {
-  const name = item?.assertion?.config?.required;
+function requiredName(item: unknown): Array<string> {
+  const name = get(get(get(item, "assertion"), "config"), "required");
 
   return typeof name === "string" ? [name] : [];
 }
@@ -403,20 +462,20 @@ function classifyRow(
   stats: EvalStats | undefined,
   tested: Tested,
 ): Trial | { error: string } {
-  const res = raw as GradedRow | null | undefined;
-
-  if (res === undefined || res === null) {
+  if (raw === undefined || raw === null) {
     return { error: "promptfoo output carried no result" };
   }
 
+  const res: Record<string, unknown> = isRecord(raw) ? raw : {};
   const message = typeof res.error === "string" ? res.error.trim() : "";
+  const failureReason = res.failureReason;
 
-  if (res.failureReason === ERRORED_REASON) {
+  if (failureReason === ERRORED_REASON) {
     return { error: message || "promptfoo reported an errored test" };
   }
 
   const graded =
-    GRADED_REASONS.has(res.failureReason as number) ||
+    (typeof failureReason === "number" && GRADED_REASONS.has(failureReason)) ||
     (stats !== undefined &&
       (stats.errors ?? 0) === 0 &&
       ((stats.failures ?? 0) > 0 || (stats.successes ?? 0) > 0));
@@ -435,48 +494,64 @@ function classifyRow(
     return { error: "promptfoo reported an errored test with nothing graded" };
   }
 
-  if (typeof res.score !== "number" || typeof res.success !== "boolean") {
+  const score = res.score;
+  const success = res.success;
+
+  if (typeof score !== "number" || typeof success !== "boolean") {
     return { error: "promptfoo result carried no usable score" };
   }
 
   const checklist = checklistOf(res);
 
-  const skillUsed = componentsOf(res.gradingResult?.componentResults).find(
-    (c) => c?.assertion?.type === "skill-used" || c?.assertion?.metric === "skill-used",
+  const skillUsed = findComponent(
+    gradingComponents(res),
+    (c) =>
+      get(get(c, "assertion"), "type") === "skill-used" ||
+      get(get(c, "assertion"), "metric") === "skill-used",
   );
 
+  const checklistScore = get(checklist, "score");
+  const skillUsedScore = get(skillUsed, "score");
+
   if (
-    typeof checklist?.score !== "number" ||
-    (tested === "skill" && typeof skillUsed?.score !== "number")
+    typeof checklistScore !== "number" ||
+    (tested === "skill" && typeof skillUsedScore !== "number")
   ) {
     const wanted = tested === "skill" ? "checklist or skill-used" : "checklist";
 
     return { error: `promptfoo result carried no ${wanted} verdict` };
   }
 
-  const items = componentsOf(checklist.componentResults);
-  const gradingError = items.find((c) => c?.metadata?.graderError === true);
+  const items = componentsOf(get(checklist, "componentResults"));
 
-  if (gradingError) {
+  const gradingError = findComponent(items, (c) => get(get(c, "metadata"), "graderError") === true);
+
+  if (gradingError !== undefined) {
     const reason = typeof gradingError.reason === "string" ? gradingError.reason.trim() : "";
 
     return { error: `grading failed${reason ? `: ${reason.slice(0, 300)}` : ""}` };
   }
 
-  const outOfRange = items.find((c) => !(Number(c?.score) >= 0 && Number(c?.score) <= 1));
+  const outOfRange = items.find((c) => {
+    const score = Number(get(c, "score"));
+
+    return !(score >= 0 && score <= 1);
+  });
 
   if (outOfRange) {
-    return { error: `grading failed: score ${String(outOfRange.score)} is not between 0 and 1` };
+    return {
+      error: `grading failed: score ${String(get(outOfRange, "score"))} is not between 0 and 1`,
+    };
   }
 
   const failedRequired = items.flatMap((c) =>
-    Number(c?.score) >= PASS_THRESHOLD ? [] : requiredName(c),
+    Number(get(c, "score")) >= PASS_THRESHOLD ? [] : requiredName(c),
   );
 
   return {
-    score: checklist.score,
-    pass: res.success && failedRequired.length === 0,
-    ...(tested === "skill" ? { skillUsed: Number(skillUsed?.score) >= 1 } : {}),
+    score: checklistScore,
+    pass: success && failedRequired.length === 0,
+    ...(tested === "skill" ? { skillUsed: Number(skillUsedScore) >= 1 } : {}),
     ...(failedRequired.length > 0 ? { failedRequired } : {}),
   };
 }
@@ -931,11 +1006,12 @@ function cmdSweep(argv: Array<string>): void {
 
 const VARIANTS: ReadonlyArray<Variant> = ["control", "named", "auto"];
 
-const SKILL_USES: ReadonlyArray<unknown> = [
-  "required",
-  "optional",
-  "forbidden",
-] satisfies Array<SkillUse>;
+const SKILL_USES: ReadonlyArray<SkillUse> = ["required", "optional", "forbidden"];
+
+const isVariant = (value: unknown): value is Variant =>
+  VARIANTS.some((variant) => variant === value);
+
+const isSkillUse = (value: unknown): value is SkillUse => SKILL_USES.some((use) => use === value);
 
 interface SkillIdentity {
   skill: string;
@@ -991,24 +1067,22 @@ interface Measures {
 }
 
 function isSkillIdentity(value: unknown): value is SkillIdentity {
-  const v = value as Partial<SkillIdentity> | null | undefined;
-
   return (
-    typeof v?.skill === "string" &&
-    typeof v.scenario === "string" &&
-    typeof v.agent === "string" &&
-    (VARIANTS as ReadonlyArray<unknown>).includes(v.variant)
+    isRecord(value) &&
+    typeof value.skill === "string" &&
+    typeof value.scenario === "string" &&
+    typeof value.agent === "string" &&
+    isVariant(value.variant)
   );
 }
 
 function isBehaviorIdentity(value: unknown): value is BehaviorIdentity {
-  const v = value as Partial<BehaviorIdentity> | null | undefined;
-
   return (
-    typeof v?.topic === "string" &&
-    typeof v.scenario === "string" &&
-    typeof v.agent === "string" &&
-    typeof v.variant === "string"
+    isRecord(value) &&
+    typeof value.topic === "string" &&
+    typeof value.scenario === "string" &&
+    typeof value.agent === "string" &&
+    typeof value.variant === "string"
   );
 }
 
@@ -1017,30 +1091,53 @@ const isIdentity = (value: unknown): value is Identity =>
 
 function readMeta(file: string): Meta | undefined {
   const value = readJson(file);
-  const v = value as Partial<RunConfig & SkillSource & BehaviorSource> | null | undefined;
 
-  return typeof v?.judge === "string" &&
-    typeof v.trials === "number" &&
-    typeof v.isolated === "boolean" &&
-    typeof v.skills_tree_sha === "string" &&
-    ((isSkillIdentity(value) && SKILL_USES.includes(v.skill_use)) ||
-      (isBehaviorIdentity(value) && typeof v.context_sha === "string"))
-    ? (value as Meta)
-    : undefined;
-}
+  if (
+    !isRecord(value) ||
+    typeof value.judge !== "string" ||
+    typeof value.trials !== "number" ||
+    typeof value.isolated !== "boolean" ||
+    typeof value.skills_tree_sha !== "string" ||
+    typeof value.opencode_version !== "string"
+  ) {
+    return undefined;
+  }
 
-interface Row extends GradedRow {
-  latencyMs?: number;
-  cost?: number;
-  tokenUsage?: { assertions?: { total?: number } };
-  response?: {
-    metadata?: {
-      toolCalls?: Array<unknown>;
-      usage?: Usage;
-      skills?: Array<string>;
-      left_running?: boolean;
+  const clean_source = value.clean_source === true;
+
+  if (isSkillIdentity(value) && isSkillUse(value.skill_use)) {
+    return {
+      judge: value.judge,
+      trials: value.trials,
+      isolated: value.isolated,
+      skills_tree_sha: value.skills_tree_sha,
+      opencode_version: value.opencode_version,
+      clean_source,
+      skill: value.skill,
+      scenario: value.scenario,
+      agent: value.agent,
+      variant: value.variant,
+      skill_use: value.skill_use,
     };
-  };
+  }
+
+  if (isBehaviorIdentity(value) && typeof value.context_sha === "string") {
+    return {
+      judge: value.judge,
+      trials: value.trials,
+      isolated: value.isolated,
+      skills_tree_sha: value.skills_tree_sha,
+      opencode_version: value.opencode_version,
+      clean_source,
+      topic: value.topic,
+      scenario: value.scenario,
+      agent: value.agent,
+      variant: value.variant,
+      context_sha: value.context_sha,
+    };
+  }
+
+  return undefined;
 }
 
 export function reduceResults(
@@ -1098,12 +1195,13 @@ export function reduceResults(
       continue;
     }
 
-    const rows = (raw as { results: { results: Array<Row> } }).results.results;
+    const rows: Array<unknown> = resultRowsOf(raw) ?? [];
 
-    const mean = (of: (row: Row) => number | undefined) =>
-      rows.reduce((total, row) => total + (of(row) ?? 0), 0) / rows.length;
+    const mean = (of: (row: unknown) => number | undefined) =>
+      rows.reduce((total: number, row: unknown) => total + (of(row) ?? 0), 0) / rows.length;
 
-    const usage = (key: keyof Usage) => Math.round(mean((r) => r.response?.metadata?.usage?.[key]));
+    const usage = (key: keyof Usage) =>
+      Math.round(mean((r) => numberAt(get(metadataOf(r), "usage"), key)));
 
     const run: RunConfig & Source & Measures = {
       skills_tree_sha: meta.skills_tree_sha,
@@ -1111,11 +1209,25 @@ export function reduceResults(
       judge: meta.judge,
       isolated: meta.isolated,
       opencode_version: meta.opencode_version,
-      latency_ms: Math.round(mean((r) => r.latencyMs)),
-      steps: round4(mean((r) => r.response?.metadata?.usage?.steps)),
-      tool_calls: round4(mean((r) => r.response?.metadata?.toolCalls?.length)),
-      skills_loaded: countTrials(rows.map((row) => row.response?.metadata?.skills ?? [])),
-      left_running: rows.filter((row) => row.response?.metadata?.left_running === true).length,
+      latency_ms: Math.round(mean((r) => numberAt(r, "latencyMs"))),
+      steps: round4(mean((r) => numberAt(get(metadataOf(r), "usage"), "steps"))),
+      tool_calls: round4(
+        mean((r) => {
+          const toolCalls = get(metadataOf(r), "toolCalls");
+
+          return isArray(toolCalls) ? toolCalls.length : undefined;
+        }),
+      ),
+      skills_loaded: countTrials(
+        rows.map((row) => {
+          const skills = get(metadataOf(row), "skills");
+
+          return isArray(skills)
+            ? skills.filter((skill): skill is string => typeof skill === "string")
+            : [];
+        }),
+      ),
+      left_running: rows.filter((row) => get(metadataOf(row), "left_running") === true).length,
       tokens: {
         first_step_input: usage("first_step_input"),
         peak_step_input: usage("peak_step_input"),
@@ -1124,15 +1236,17 @@ export function reduceResults(
         cache_read: usage("cache_read"),
         output: usage("output"),
       },
-      judge_tokens: Math.round(mean((r) => r.tokenUsage?.assertions?.total)),
-      cost: mean((r) => r.cost),
+      judge_tokens: Math.round(
+        mean((r) => numberAt(get(get(r, "tokenUsage"), "assertions"), "total")),
+      ),
+      cost: mean((r) => numberAt(r, "cost")),
     };
 
     if ("topic" in meta) {
       const { topic, scenario, agent, variant, context_sha } = meta;
 
       const required = rows.flatMap((row) =>
-        componentsOf(checklistOf(row)?.componentResults).flatMap(requiredName),
+        componentsOf(get(checklistOf(row), "componentResults")).flatMap(requiredName),
       );
 
       behaviors.push({
@@ -1202,6 +1316,62 @@ export function treeShaOf(entries: Array<Source>): string {
   return shas.size === 1 ? [...shas][0] : shas.size === 0 ? "none" : "mixed";
 }
 
+function hasMeasures(value: Record<string, unknown>): boolean {
+  return (
+    typeof value.latency_ms === "number" &&
+    typeof value.steps === "number" &&
+    typeof value.tool_calls === "number" &&
+    isRecord(value.skills_loaded) &&
+    Object.values(value.skills_loaded).every((count) => typeof count === "number") &&
+    typeof value.left_running === "number" &&
+    isRecord(value.tokens) &&
+    typeof value.tokens.peak_step_input === "number" &&
+    typeof value.judge_tokens === "number" &&
+    typeof value.cost === "number"
+  );
+}
+
+function hasGradeFields(value: Record<string, unknown>): boolean {
+  return (
+    typeof value.skills_tree_sha === "string" &&
+    typeof value.trials === "number" &&
+    typeof value.pass === "boolean" &&
+    typeof value.passes === "number" &&
+    typeof value.pass_rate === "number" &&
+    typeof value.score === "number" &&
+    typeof value.score_min === "number" &&
+    typeof value.score_spread === "number" &&
+    isRecord(value.required_failed) &&
+    Object.values(value.required_failed).every((count) => typeof count === "number") &&
+    typeof value.noisy === "boolean" &&
+    typeof value.judge === "string" &&
+    typeof value.isolated === "boolean" &&
+    typeof value.opencode_version === "string" &&
+    hasMeasures(value)
+  );
+}
+
+function isScorecardEntry(value: unknown): value is ScorecardEntry {
+  return (
+    isRecord(value) &&
+    isSkillIdentity(value) &&
+    isSkillUse(value.skill_use) &&
+    typeof value.skill_used === "number" &&
+    typeof value.skill_used_rate === "number" &&
+    hasGradeFields(value)
+  );
+}
+
+function isBehaviorEntry(value: unknown): value is BehaviorEntry {
+  return (
+    isRecord(value) &&
+    isBehaviorIdentity(value) &&
+    typeof value.context_sha === "string" &&
+    isStringArray(value.required) &&
+    hasGradeFields(value)
+  );
+}
+
 function readExistingScorecard(out: string): Array<ScorecardEntry | BehaviorEntry> {
   if (!fs.existsSync(out)) {
     return [];
@@ -1210,28 +1380,48 @@ function readExistingScorecard(out: string): Array<ScorecardEntry | BehaviorEntr
   let prev: unknown;
 
   try {
-    prev = JSON.parse(fs.readFileSync(out, "utf8"));
+    prev = parseJson(fs.readFileSync(out, "utf8"));
   } catch {
     throw new Error(`existing scorecard ${out} is not valid JSON; refusing to overwrite it`);
   }
 
-  const { scenarios, behaviors = [] } = (prev ?? {}) as Record<string, unknown>;
+  const record = isRecord(prev) ? prev : {};
+  const scenarios = record.scenarios;
+  const behaviors = record.behaviors === undefined ? [] : record.behaviors;
 
-  if (!Array.isArray(scenarios)) {
+  if (!isArray(scenarios)) {
     throw new Error(`existing scorecard ${out} has no scenarios array; refusing to overwrite it`);
   }
 
-  if (!Array.isArray(behaviors) || !behaviors.every(isBehaviorIdentity)) {
+  if (!isArray(behaviors)) {
     throw new Error(`existing scorecard ${out} has unreadable behaviors; refusing to overwrite it`);
   }
 
-  if (!scenarios.every((row) => isSkillIdentity(row) && "required_failed" in row)) {
-    throw new Error(
-      `existing scorecard ${out} was written by an older version; move it away, then summarize again`,
-    );
+  const behaviorRows: Array<BehaviorEntry> = [];
+
+  for (const row of behaviors) {
+    if (!isBehaviorEntry(row)) {
+      throw new Error(
+        `existing scorecard ${out} has unreadable behaviors; refusing to overwrite it`,
+      );
+    }
+
+    behaviorRows.push(row);
   }
 
-  return [...(scenarios as Array<ScorecardEntry>), ...(behaviors as Array<BehaviorEntry>)];
+  const skillRows: Array<ScorecardEntry> = [];
+
+  for (const row of scenarios) {
+    if (!isScorecardEntry(row)) {
+      throw new Error(
+        `existing scorecard ${out} was written by an older version; move it away, then summarize again`,
+      );
+    }
+
+    skillRows.push(row);
+  }
+
+  return [...skillRows, ...behaviorRows];
 }
 
 function assertOneRevision(behaviors: Array<BehaviorEntry>): void {

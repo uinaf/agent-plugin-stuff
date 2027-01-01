@@ -11,6 +11,7 @@ import {
   parsePositiveInt,
   reduceResults,
   resolveRoot,
+  runOptions,
   stateDirs,
   supportsEvalCommand,
   toolVersion,
@@ -1106,4 +1107,80 @@ test("cli: unknown subcommands and stray lint arguments exit 1", () => {
 test("docs/usage.md defines the isolated-runs heading referenced by host-run warnings", () => {
   const usage = fs.readFileSync(path.join(here, "..", "docs", "usage.md"), "utf8");
   assert.match(usage, /^### Isolated runs$/m);
+});
+
+test("flags: a boolean cannot stand in for a value", () => {
+  assert.throws(() => resolveRoot(new Map([["--root", true]])), /--root needs a value/);
+  const flags = parseArgs(["--agent", AGENT, "--judge", JUDGE, "--config", "p.json"]).flags;
+  flags.set("--trials", true);
+  assert.throws(() => runOptions(flags), /--trials needs a value/);
+});
+
+test("toolVersion: refuses a package manifest without a string version", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-package-"));
+
+  try {
+    const file = path.join(dir, "package.json");
+    fs.writeFileSync(file, JSON.stringify({ version: 7 }));
+    assert.throws(() => toolVersion(file), /version/);
+    fs.writeFileSync(file, "[]");
+    assert.throws(() => toolVersion(file), /JSON object/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reduceResults: skips a sidecar whose fields have the wrong shape", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-meta-"));
+
+  try {
+    writeResult(dir, "demo--basic", 0.9, true, { opencode_version: 2 });
+    const reduced = reduceResults(dir, false);
+    assert.deepEqual(reduced.skipped, ["demo--basic.json"]);
+    assert.deepEqual(reduced.entries, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("summarize: refuses a scorecard row that is not a full result", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-scorecard-"));
+
+  try {
+    const dirs = stateDirs(root);
+    fs.mkdirSync(dirs.results, { recursive: true });
+    fs.mkdirSync(dirs.scorecards, { recursive: true });
+    writeResult(dirs.results, "demo--basic", 0.9, true);
+
+    const { score: _score, ...malformed } = entry("demo", "basic", 0.9);
+
+    const card = path.join(dirs.scorecards, `${new Date().toISOString().slice(0, 10)}.json`);
+
+    fs.writeFileSync(card, JSON.stringify({ scenarios: [malformed] }));
+    const r = runCli(["summarize", "--root", root]);
+    assert.equal(r.rc, 1, r.stdout);
+    assert.match(r.stderr, /was written by an older version; move it away/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("reduceResults: ignores malformed per-trial metadata", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-row-metadata-"));
+
+  try {
+    const result = graded(0.9, true, {
+      response: { metadata: { toolCalls: "three", skills: "demo", usage: "bad" } },
+    });
+
+    fs.writeFileSync(
+      path.join(dir, "demo--basic.json"),
+      JSON.stringify({ results: { results: [result] } }),
+    );
+    writeMeta(dir, "demo--basic");
+    const [e] = reduceResults(dir, false).entries;
+    assert.deepEqual([e.tool_calls, e.skills_loaded, e.steps], [0, {}, 0]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
