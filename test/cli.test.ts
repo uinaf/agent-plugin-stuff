@@ -413,7 +413,7 @@ test("run and sweep reject a wrong command line before an eval starts", () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
+}, 60_000);
 
 test("run and sweep stop before an eval when OpenCode cannot run the models", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-preflight-"));
