@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isRecord as record } from "./json.ts";
 import {
   agentIds,
   agentTurn,
@@ -77,10 +78,6 @@ const PERMISSIONS = {
   judge: [{ action: "*", resource: "*", effect: "deny" }],
 };
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function loadProvider(file: string, model: string): ProviderConfig {
   const source = fs.readFileSync(file, "utf8");
   let parsed: unknown;
@@ -144,20 +141,21 @@ export function loadProvider(file: string, model: string): ProviderConfig {
       return `{env:${variable}}`;
     });
 
-  const provider: Record<string, unknown> = JSON.parse(
-    JSON.stringify(entry),
-    (key, value: unknown) => {
-      if (typeof value !== "string") {
-        return value;
-      }
+  const provider: unknown = JSON.parse(JSON.stringify(entry), (key, value: unknown) => {
+    if (typeof value !== "string") {
+      return value;
+    }
 
-      if (key === "apiKey" && !/\{(?:env|file):[^}]+\}/.test(value)) {
-        throw new Error(`${file}: apiKey must be {env:NAME} or {file:PATH}`);
-      }
+    if (key === "apiKey" && !/\{(?:env|file):[^}]+\}/.test(value)) {
+      throw new Error(`${file}: apiKey must be {env:NAME} or {file:PATH}`);
+    }
 
-      return resolve(value);
-    },
-  );
+    return resolve(value);
+  });
+
+  if (!record(provider)) {
+    throw new Error(`${file}: provider "${id}" is not an object`);
+  }
 
   return { providers: { [id]: provider }, env, secrets };
 }
@@ -270,10 +268,24 @@ export function opencodeVersion(): string | undefined {
 export function assertModel(flag: string, file: string, model: string): void {
   const unusable: Record<string, string> = { baseURL: "http://[", apiKey: "none" };
 
-  const offline: ProviderConfig["providers"] = JSON.parse(
+  const offlineRaw: unknown = JSON.parse(
     JSON.stringify(loadProvider(file, model).providers),
     (key, value: unknown) => unusable[key] ?? value,
   );
+
+  if (!record(offlineRaw)) {
+    throw new Error(`${file}: providers must be an object`);
+  }
+
+  const offline: ProviderConfig["providers"] = {};
+
+  for (const [id, entry] of Object.entries(offlineRaw)) {
+    if (!record(entry)) {
+      throw new Error(`${file}: provider "${id}" is not an object`);
+    }
+
+    offline[id] = entry;
+  }
 
   for (const entry of Object.values(offline)) {
     entry.settings = { ...(record(entry.settings) ? entry.settings : {}), ...unusable };

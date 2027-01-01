@@ -174,3 +174,18 @@ test("plugincheck CLI exits 0 on clean plugin and 1 on broken plugin", () => {
     assert.match(bad.stderr, /mcpServers keys/);
   });
 });
+
+test("lintPlugin: rejects malformed mcp server entries", () => {
+  withTempDir((dir) => {
+    createCleanPlugin(dir);
+    writeFile(dir, "mcp.json", JSON.stringify({ mcpServers: [] }));
+    const report = lintPlugin(dir);
+    assert.ok(report.errors.some((e) => e.includes("mcp.json: mcpServers must be an object")));
+
+    writeFile(dir, "mcp.json", JSON.stringify({ mcpServers: { executor: null } }));
+    const nested = lintPlugin(dir);
+    assert.ok(
+      nested.errors.some((e) => e.includes("mcp.json: mcpServers.executor must be an object")),
+    );
+  });
+});

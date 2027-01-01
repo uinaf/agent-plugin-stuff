@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Context } from "./context.ts";
+import { get, isArray, isRecord, parseJson } from "./json.ts";
 import type { OpencodeOptions } from "./opencode-provider.ts";
 import { createRepository, hideFromGit, recordStart, runSetup } from "./repository.ts";
 import {
@@ -174,40 +175,82 @@ export function loadScenario(scenarioDir: string): Scenario {
   return "skill" in place ? { ...place, alternatives, ...loaded } : { ...place, ...loaded };
 }
 
-function assertItem(item: Partial<ChecklistItem> | null, label: string): void {
-  if (item?.run !== undefined && item.description !== undefined) {
+function decodeItem(item: unknown, label: string): ChecklistItem {
+  const runValue = get(item, "run");
+  const descriptionValue = get(item, "description");
+
+  if (runValue !== undefined && descriptionValue !== undefined) {
     throw new Error(`${label} needs a description for the judge or a command to run, not both`);
   }
 
-  for (const key of ["name", item?.run === undefined ? "description" : "run"] as const) {
-    const value: unknown = item?.[key];
+  const name = get(item, "name");
 
-    if (typeof value !== "string" || value.trim() === "") {
-      throw new Error(`${label}.${key} must be a non-empty string`);
-    }
+  if (typeof name !== "string" || name.trim() === "") {
+    throw new Error(`${label}.name must be a non-empty string`);
   }
 
-  if (!Number.isFinite(item?.max_score) || Number(item?.max_score) <= 0) {
+  let description: string | undefined;
+  let run: string | undefined;
+
+  if (runValue === undefined) {
+    if (typeof descriptionValue !== "string" || descriptionValue.trim() === "") {
+      throw new Error(`${label}.description must be a non-empty string`);
+    }
+
+    description = descriptionValue;
+  } else {
+    if (typeof runValue !== "string" || runValue.trim() === "") {
+      throw new Error(`${label}.run must be a non-empty string`);
+    }
+
+    run = runValue;
+  }
+
+  const maxScore = get(item, "max_score");
+
+  if (typeof maxScore !== "number" || !Number.isFinite(maxScore) || maxScore <= 0) {
     throw new Error(`${label}.max_score must be a positive number`);
   }
 
-  if (item?.required !== undefined && typeof item.required !== "boolean") {
+  const required = get(item, "required");
+
+  if (required !== undefined && typeof required !== "boolean") {
     throw new Error(`${label}.required must be true or false`);
   }
 
-  const files: unknown = item?.protected;
+  const files = get(item, "protected");
+  let protectedPaths: Array<string> | undefined;
 
-  if (files === undefined) {
-    return;
+  if (files !== undefined) {
+    if (run === undefined) {
+      throw new Error(`${label}.protected needs a command to run`);
+    }
+
+    if (!isArray(files)) {
+      throw new Error(`${label}.protected must list paths inside workdir/`);
+    }
+
+    const paths: Array<string> = [];
+
+    for (const file of files) {
+      if (typeof file !== "string" || !isInside(file)) {
+        throw new Error(`${label}.protected must list paths inside workdir/`);
+      }
+
+      paths.push(file);
+    }
+
+    protectedPaths = paths;
   }
 
-  if (item?.run === undefined) {
-    throw new Error(`${label}.protected needs a command to run`);
-  }
-
-  if (!Array.isArray(files) || files.some((file) => typeof file !== "string" || !isInside(file))) {
-    throw new Error(`${label}.protected must list paths inside workdir/`);
-  }
+  return {
+    name,
+    max_score: maxScore,
+    ...(description === undefined ? {} : { description }),
+    ...(run === undefined ? {} : { run }),
+    ...(required === undefined ? {} : { required }),
+    ...(protectedPaths === undefined ? {} : { protected: protectedPaths }),
+  };
 }
 
 function isInside(file: string): boolean {
@@ -221,57 +264,84 @@ export function parseCriteria(scenarioDir: string): {
   alternatives: Array<string>;
 } {
   const text = fs.readFileSync(path.join(scenarioDir, "criteria.json"), "utf8");
-  let criteria: Criteria;
+  let raw: unknown;
 
   try {
-    criteria = JSON.parse(text);
+    raw = parseJson(text);
   } catch (error) {
     throw new Error(`not valid JSON: ${error instanceof Error ? error.message : String(error)}`, {
       cause: error,
     });
   }
 
-  if (typeof criteria !== "object" || criteria === null || Array.isArray(criteria)) {
+  if (!isRecord(raw)) {
     throw new Error("must be a JSON object");
   }
 
-  if (criteria.type !== "weighted_checklist") {
-    throw new Error(`type must be "weighted_checklist", got ${JSON.stringify(criteria.type)}`);
+  if (raw.type !== "weighted_checklist") {
+    throw new Error(`type must be "weighted_checklist", got ${JSON.stringify(raw.type)}`);
   }
 
-  if (!Array.isArray(criteria.checklist) || criteria.checklist.length === 0) {
+  if (!isArray(raw.checklist) || raw.checklist.length === 0) {
     throw new Error("checklist must be a non-empty array");
   }
 
+  const skillUse = raw.skill_use;
+
   if (
-    criteria.skill_use !== undefined &&
-    !["required", "optional", "forbidden"].includes(criteria.skill_use)
+    skillUse !== undefined &&
+    skillUse !== "required" &&
+    skillUse !== "optional" &&
+    skillUse !== "forbidden"
   ) {
     throw new Error(`skill_use must be "required", "optional", or "forbidden"`);
   }
 
-  for (const [i, item] of criteria.checklist.entries()) {
-    assertItem(item, `checklist[${i}]`);
+  const context = raw.context;
+
+  if (context !== undefined && typeof context !== "string") {
+    throw new Error("context must be a string");
   }
+
+  const checklist: Array<ChecklistItem> = [];
+
+  for (const [i, item] of raw.checklist.entries()) {
+    checklist.push(decodeItem(item, `checklist[${i}]`));
+  }
+
+  const base: Criteria = {
+    type: "weighted_checklist",
+    ...(context === undefined ? {} : { context }),
+    ...(skillUse === undefined ? {} : { skill_use: skillUse }),
+    checklist,
+  };
 
   const place = locate(scenarioDir);
 
   if ("skill" in place) {
-    return { criteria, alternatives: resolveInstall(place.skillDir, criteria.install) };
+    const resolved = resolveInstall(place.skillDir, raw.install);
+
+    return {
+      criteria: resolved.install === undefined ? base : { ...base, install: resolved.install },
+      alternatives: resolved.alternatives,
+    };
   }
 
   for (const key of ["skill_use", "invocation", "install"]) {
-    if (key in criteria) {
+    if (key in raw) {
       throw new Error(`${key} is for skill scenarios; a behavior scenario tests no skill`);
     }
   }
 
-  return { criteria, alternatives: [] };
+  return { criteria: base, alternatives: [] };
 }
 
-function resolveInstall(skillDir: string, install: Criteria["install"]): Array<string> {
+function resolveInstall(
+  skillDir: string,
+  install: unknown,
+): { alternatives: Array<string>; install: Criteria["install"] | undefined } {
   if (install === undefined) {
-    return [];
+    return { alternatives: [], install: undefined };
   }
 
   const skillsRoot = path.dirname(skillDir);
@@ -300,20 +370,24 @@ function resolveInstall(skillDir: string, install: Criteria["install"]): Array<s
       throw new Error(`install "all" finds no other model-invocable skill`);
     }
 
-    return all;
+    return { alternatives: all, install: "all" };
   }
 
-  if (!Array.isArray(install) || install.length === 0) {
+  if (!isArray(install) || install.length === 0) {
     throw new Error(`install must be "all" or a non-empty list of skills`);
   }
+
+  const names: Array<string> = [];
 
   for (const name of install) {
     if (typeof name !== "string" || name.includes("/") || !isOther(name)) {
       throw new Error(`install names ${JSON.stringify(name)}, not another skill under the root`);
     }
+
+    names.push(name);
   }
 
-  return [...new Set(install)].sort();
+  return { alternatives: [...new Set(names)].sort(), install: names };
 }
 
 const digest = (value: string): string =>

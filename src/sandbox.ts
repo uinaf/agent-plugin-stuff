@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isStringArray, parseJson } from "./json.ts";
 
 export const SKIPPED_DIRS = new Set([".git", "node_modules", ".cache", ".npm", ".pnpm-store"]);
 
@@ -31,7 +32,12 @@ export function recordInstalled(workdir: string): Array<string> {
 // SAFETY: installed skills stay hidden from grading, so it sees the same files in every variant. Anything else in .opencode/ is the agent's work.
 export function installedOnly(workdir: string): (file: string) => boolean {
   const record = path.join(path.dirname(workdir), INSTALLED);
-  const names: Array<string> = JSON.parse(fs.readFileSync(record, "utf8"));
+  const names = parseJson(fs.readFileSync(record, "utf8"));
+
+  if (!isStringArray(names)) {
+    throw new Error(`${record}: installed files must be a list of strings`);
+  }
+
   const installed = new Set(names);
 
   return (file) =>

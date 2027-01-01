@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isArray, isRecord, parseJson } from "./json.ts";
 import { lintSkills } from "./lint.ts";
 import { lintRules } from "./rules.ts";
 
@@ -23,7 +24,7 @@ function readJsonObject(
   let parsed: unknown;
 
   try {
-    parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    parsed = parseJson(fs.readFileSync(file, "utf8"));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     errors.push(`${label}: invalid JSON: ${message}`);
@@ -31,13 +32,13 @@ function readJsonObject(
     return undefined;
   }
 
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     errors.push(`${label}: expected a JSON object`);
 
     return undefined;
   }
 
-  return parsed as Record<string, unknown>;
+  return parsed;
 }
 
 function checkDeclaredPaths(
@@ -53,7 +54,7 @@ function checkDeclaredPaths(
     return;
   }
 
-  const items = typeof value === "string" ? [value] : Array.isArray(value) ? value : undefined;
+  const items = typeof value === "string" ? [value] : isArray(value) ? value : undefined;
 
   if (items === undefined) {
     errors.push(`${label}: ${key} must be a string or an array of strings`);
@@ -137,16 +138,15 @@ function lintManifests(root: string, errors: Array<string>): number {
 }
 
 function normalizeMcpServer(raw: unknown): Record<string, unknown> | undefined {
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return undefined;
   }
 
-  const server = raw as Record<string, unknown>;
   const normalized: Record<string, unknown> = {};
 
   for (const key of ["type", "url", "command", "args"]) {
-    if (server[key] !== undefined) {
-      normalized[key] = server[key];
+    if (raw[key] !== undefined) {
+      normalized[key] = raw[key];
     }
   }
 
@@ -175,16 +175,14 @@ function lintMcpConfigs(root: string, errors: Array<string>): number {
 
     const rawServers = config.mcpServers;
 
-    if (rawServers === null || typeof rawServers !== "object" || Array.isArray(rawServers)) {
+    if (!isRecord(rawServers)) {
       errors.push(`${rel}: mcpServers must be an object`);
       continue;
     }
 
     const servers: Record<string, Record<string, unknown>> = {};
 
-    for (const [name, entry] of Object.entries(rawServers as Record<string, unknown>).sort(
-      ([a], [b]) => a.localeCompare(b),
-    )) {
+    for (const [name, entry] of Object.entries(rawServers).sort(([a], [b]) => a.localeCompare(b))) {
       const normalized = normalizeMcpServer(entry);
 
       if (normalized === undefined) {

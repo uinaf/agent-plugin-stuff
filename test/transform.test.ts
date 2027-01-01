@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "vite-plus/test";
-import { recordInstalled } from "../src/sandbox.ts";
+import { installedOnly, recordInstalled } from "../src/sandbox.ts";
 import transform from "../src/transform.ts";
 
 test("graded output excludes installed dependencies but includes deliverables", () => {
@@ -73,6 +73,34 @@ test("graded output skips installed skills and shows a new one beside them", () 
     assert.match(output, /OUTPUT FILE: \.opencode\/skills\/verify-ui\/SKILL\.md/);
     assert.match(output, /RESULT/);
     assert.doesNotMatch(output, /skills\/demo|INSTALLED-SKILL-CONTENT/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("graded output refuses a manifest that is not a path map", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-manifest-"));
+
+  try {
+    const workdir = path.join(dir, "workdir");
+    fs.mkdirSync(workdir, { recursive: true });
+    recordInstalled(workdir);
+    const manifest = path.join(dir, "manifest.json");
+    fs.writeFileSync(manifest, JSON.stringify({ "note.md": 1 }));
+    assert.throws(() => transform("done", { vars: { workdir, manifest } }), /manifest/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("graded output refuses a malformed installed list", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skillcheck-installed-"));
+
+  try {
+    const workdir = path.join(dir, "workdir");
+    fs.mkdirSync(workdir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "installed.json"), JSON.stringify({ ".opencode": true }));
+    assert.throws(() => installedOnly(workdir), /installed\.json/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
