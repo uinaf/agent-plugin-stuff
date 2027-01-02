@@ -2,7 +2,9 @@
 
 Every subcommand resolves one root, `--root <dir>` or the current directory.
 `skillcheck lint`, `plugincheck` and `rulecheck` also take the root as a
-positional, but not together with `--root`.
+positional, but not together with `--root`. `run` resolves its scenario path
+from the current directory even with `--root`. Run examples with the local
+binary (`pnpm exec skillcheck` in a pnpm project).
 
 ## Lint
 
@@ -18,10 +20,11 @@ Checks each `<root>/skills/<skill>/`:
   each at most once
 - `name` equals the directory name; `description` is non-empty
 - `disable-model-invocation`, when present, is the bare YAML boolean `true`
-- Relative links in the body resolve on disk; links in code spans and fenced
-  blocks are skipped
-- No skill holds an `evals/` directory, and every directory under `evals/` is
-  named after a skill
+- Relative inline links in the `SKILL.md` body resolve on disk. Other files
+  in the skill are not checked. Single-backtick spans and blocks fenced with
+  triple backticks at the start of a line are skipped
+- No skill holds `evals/`. Each `evals/<skill>/<scenario>/` must have a
+  matching skill beside `evals/`
 - No eval `task.md` names a skill from the root outside its inline input files
 - Every `criteria.json` under `evals/` and `behaviors/` meets the
   [criteria contract](scenarios.md#criteriajson), and every
@@ -40,17 +43,21 @@ skillcheck run evals/<skill>/<scenario> \
 skillcheck run <scenario-dir> --agent ... --judge ... --trials 3
 ```
 
-Materializes the scenario into a temp workdir per trial
-([workdir](scenarios.md#the-workdir)), installs the skill, runs the agent in
-OpenCode, and grades the files it wrote. Exit 0 means pass, 1 graded fail, 2
-error. An errored test is ungraded: it exits 2 and prints OpenCode's message.
+`run` installs the scenario in a [fresh workdir](scenarios.md#the-workdir)
+per trial, runs the agent in OpenCode and grades the result. Exit 0 means pass.
+Exit 1 means a graded failure, which prints `FAIL`, or invalid setup such as
+a bad flag, provider config, model or Git root. Exit 2 means an ungraded run,
+a missing dependency or a [skip](scenarios.md#trigger-scenarios).
+Check the printed diagnostic.
 
-`run` and `sweep` need two things beside this package and name the install
-command, with exit 2, when one is missing:
+Use a Git root with a commit. `run` and `sweep` check for these dependencies
+before grading. If either is missing, they print an install command and exit 2:
 
-- promptfoo, as a project dependency
-- OpenCode 2 as `opencode` on `PATH`. It runs with a private `HOME`, so a
-  version-manager shim that reads your own `HOME` does not work
+- promptfoo in the project. Use the peer range in [package.json](../package.json)
+  and apply the [pnpm override](adoption.md#evals) before installing.
+  If missing, copy the `pnpm add -D` command from the error.
+- OpenCode 2 or later (`npm install --global @opencode/cli`). Put `opencode`
+  on `PATH`. Its private `HOME` breaks shims that need your home directory.
 
 ### Models
 
@@ -133,8 +140,8 @@ docker run --rm --env-file <owner-only env file> \
 - Pass the keys that the [provider config](#provider-config) names through the
   env file.
 - `--build-arg OPENCODE_VERSION=<version>` changes the pinned OpenCode version.
-- Results record `isolated`. `summarize` refuses to mix isolated and host
-  rows, and `sweep` reruns host results.
+- Results record `isolated`. An isolated sweep reruns host results.
+  See [mixing restrictions](#provenance) before summarizing.
 
 ### Trials
 
@@ -153,8 +160,8 @@ better or worse. A scenario's result aggregates its trials:
 | `skill_used`, `skill_used_rate` | Trials that loaded the skill, as a count and fraction; on a near-miss scenario these are misfires |
 | `noisy`                         | Trials both passed and failed, or `score_spread` is at least 0.2                                  |
 
-One errored trial, a result with fewer rows than trials, or a row without its
-checklist and `skill-used` components makes the whole scenario an ERROR.
+One errored trial, a wrong row count or a missing checklist makes the whole
+scenario an ERROR. Skill scenarios also require a `skill-used` verdict.
 
 ### Invocation
 
@@ -166,7 +173,7 @@ A run has one of three variants, and results of each are kept apart:
 | `named`   | installed | the task, after a line that names it | What does the skill add when used? |
 | `auto`    | installed | the task                             | Does the model find it, and gain?  |
 
-`--invocation named|auto` picks one for `run` or `sweep`. The default is what
+`--invocation named|auto` selects a skill variant for `run` or `sweep`. The default is what
 your users get: `named` for a skill with `disable-model-invocation: true`,
 `auto` for the others. `auto` lists such a hidden skill, which shows whether it
 should stay hidden. `named` on a listed skill shows what naming it in a brief
@@ -174,12 +181,12 @@ gains.
 
 ### Control
 
-`--control` runs a scenario without the skill: nothing is installed, a hidden
-skill's explicit invocation is dropped from the task, and `skill-used` never
-fails. The result has `variant: "control"`;
-`sweep --control` covers every scenario. `summarize` puts it beside the other
-variants. A scenario whose control passes every trial prints `NO LIFT`: it does
-not test the skill.
+`--control` installs no skills, omits the named instruction and never fails
+`skill-used`. It cannot take `--invocation`. `sweep --control` covers all skill
+scenarios. `summarize` shows `variant: "control"` results beside other variants.
+`NO LIFT` means the scenario does not test the skill: every control trial
+passed, and a named or auto result exists for the same scenario and agent.
+Near misses are excluded.
 
 ### Behaviors
 
@@ -230,11 +237,10 @@ grades count toward the totals and exit code. Use `--all` to replace them. [Near
 misses](scenarios.md#trigger-scenarios) that a `named` sweep cannot answer are
 skipped and counted apart.
 
-- A scenario is skipped only when its completed result used the same agent,
-  judge, trial count and isolation.
-  Reuse also requires the same Git commit and clean `skills/`,
-  `evals/` and `cli/` trees. For behaviors it requires a clean `behaviors/` tree
-  and the same content of the context.
+- Reuse requires a completed result with the same agent, variant, judge,
+  trial count, isolation and Git commit. Both runs need clean sources:
+  `skills/`, `evals/` and `cli/` for skills, or `behaviors/` and identical
+  context content for behaviors. An unfinished rerun blocks reuse.
 - `EVALS_CONCURRENCY` (default 4) parallelizes the trials of one scenario. To
   spread scenarios, start several `skillcheck run` processes.
 - A scenario that cannot be prepared, such as one whose `setup.sh` fails, is an
@@ -249,7 +255,7 @@ skillcheck summarize [--allow-mixed]
 ```
 
 Reduces `<root>/.agent-plugin-stuff/results/*.json` into
-`<root>/.agent-plugin-stuff/scorecards/<UTC-date>.json`, one entry per scenario with
+`<root>/.agent-plugin-stuff/scorecards/<UTC-date>.json`, one entry per scenario, agent and variant with
 the [trial aggregate](#trials), run configuration, and [measures](#measures).
 It prints one row per skill and agent, then each noisy scenario:
 
@@ -288,21 +294,21 @@ fields of a scenario entry and these differences:
 | `required`    | Every required item; `required_failed` has only those that failed      |
 | not present   | `skill_use`, `skill_used`, `skill_used_rate`                           |
 
-- An existing scorecard for today merges on `(skill, scenario, agent, variant)`; this
-  run's entries win. A same-date file that cannot be parsed, or that a version
-  before 5 wrote, stops the write.
-- Rows for scenarios no longer in the tree are dropped, unless the root has no
-  skills tree.
-- Non-result files and ungraded transport errors are skipped with a warning. A
+- Today's scorecard merges by skill or topic, scenario, agent and variant.
+  New entries win. Unreadable or incompatible files, including old scorecards
+  missing required fields (such as pre-5 rows), stop the write. Move the old file aside and retry.
+- With a skills tree, missing scenarios lose their rows. Without one, skill
+  rows stay. Behavior rows are still pruned if `behaviors/` exists.
+- Invalid result JSON, incomplete runs and ungraded transport errors are skipped with a warning. A
   checklist item that could not be graded errors the trial. If a skipped file
   matches an existing scorecard row, `summarize` fails and leaves the scorecard
   unchanged, so an errored rerun cannot carry forward its old score.
 
 ### Measures
 
-Each is a mean per trial, except `skills_loaded` and `left_running`. All but `judge_tokens` cover the
-agent only. The result file holds the same numbers for every trial, under
-`response.metadata`.
+These are per-trial means except `skills_loaded` and `left_running`. Only
+`judge_tokens` covers the judge. For individual trials, see `response.metadata`,
+plus `latencyMs`, `cost` and `tokenUsage.assertions.total` on the result row.
 
 | Field                     | Meaning                                                           |
 | ------------------------- | ----------------------------------------------------------------- |
@@ -324,42 +330,29 @@ stream, so its tokens, cost, tool calls, and skill loads are not recorded.
 
 ## Provenance
 
-Each successful run writes a `<name>.meta.json` sidecar next to its result:
+Each graded run, pass or fail, writes `<name>.meta.json` beside its result.
+The sidecar identifies the result by skill, scenario, agent and [variant](#invocation).
+Use unique file names. A missing sidecar causes a warning and a skipped result.
 
-```json
-{
-  "skills_tree_sha": "<root repo HEAD at run time>",
-  "skill": "<skill directory name>",
-  "scenario": "<scenario directory name>",
-  "variant": "auto",
-  "skill_use": "required",
-  "agent": "gateway/claude-opus-5-6#medium",
-  "judge": "gateway/claude-opus-5-6#medium",
-  "trials": 3,
-  "isolated": true,
-  "aggregate": { "pass": false, "pass_rate": 0.6667, "score": 0.81, "...": "..." },
-  "ran_at": "<ISO timestamp>",
-  "opencode_version": "2.6.7",
-  "tool_version": "<skillcheck version>"
-}
-```
+It records `skill_use`, the root commit (`skills_tree_sha`), `clean_source`,
+`judge`, `trials`, `isolated`, `aggregate`, `ran_at` (ISO timestamp), `opencode_version` and
+`tool_version`. For [behaviors](#behaviors), substitute `topic` for `skill`,
+`context_sha` for `skill_use` and the context name for `variant`.
 
-The sidecar is the result's identity; the file name only has to be unique.
-`variant` is the [invocation](#invocation).
+By default `summarize` leaves the scorecard unchanged if any of these differ,
+including in retained rows. It checks skills and behaviors separately:
 
-The sidecar of a [behavior](#behaviors) has `topic` instead of `skill` and
-`context_sha` instead of `skill_use`, and its `variant` is the context.
+- Root commit across rows.
+- Judge, trial count or isolation for the same agent.
+- Content for the same context name.
 
-`summarize` refuses to mix skills-tree revisions, or judge, trials or isolation
-within an agent, retained rows included, and leaves the scorecard unchanged. The
-same holds for behaviors, counted apart from skills, and for two contents of one
-context name.
-`--allow-mixed` overrides it: the top-level `skills_tree_sha` becomes `mixed`.
-A result with no sidecar is skipped with a warning.
+Rerun stale results or pass `--allow-mixed` to waive these checks. The top-level
+`skills_tree_sha` is `mixed` only for multiple skill revisions, `none` without
+skill rows, otherwise the skill commit.
 
 ## State
 
 `<root>/.agent-plugin-stuff/results/` is disposable; gitignore it.
-`<root>/.agent-plugin-stuff/scorecards/` is the history to keep. In the isolated image
+Commit `<root>/.agent-plugin-stuff/scorecards/` here or in a separate evals repo. In the isolated image
 `.agent-plugin-stuff/` is a separate writable mount, so a separate evals repository can
 pin the skill repository to a commit and keep the scorecards.
