@@ -51,8 +51,7 @@ a missing dependency or a [skip](scenarios.md#trigger-scenarios).
 Check the printed diagnostic.
 
 Use a Git root with a commit. `run` and `sweep` check for these dependencies
-before grading. If either is missing, both print an install command and
-`sweep` also exits 2:
+before grading. If either is missing, they print an install command and exit 2:
 
 - promptfoo in the project. Use the peer range in [package.json](../package.json)
   and apply the [pnpm override](adoption.md#evals) before installing.
