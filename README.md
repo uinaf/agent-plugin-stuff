@@ -2,46 +2,35 @@
 
 # uinaf/agent-plugin-stuff
 
-Linters and eval harness for agent plugins, skills, and rules: keyless
-structural linters (`plugincheck`, `rulecheck`, `skillcheck lint`) any repo can
-run in CI, and an eval loop (`skillcheck`) that runs a skill, or a set of rules,
-in OpenCode on the model you name and grades what it makes the agent do.
+Check plugin files in CI without model credentials. To see how a skill or
+set of rules changes what an agent does, run graded scenarios in OpenCode.
 
 ## Install
+
+Use [a supported Node release](package.json) (`engines.node`).
+Lint needs no regular dependencies or install scripts.
 
 ```sh
 pnpm add -D @uinaf/agent-plugin-stuff
 ```
 
-Node 24 or newer. The lint-only install has no regular dependencies and runs
-no install scripts. Evals need OpenCode and promptfoo
-([adoption](docs/adoption.md)).
-
 ## Use
 
 ```sh
-pnpm exec plugincheck                        # skills + rules + manifests + MCP parity
-pnpm exec rulecheck                          # nonempty Markdown rules + links
-pnpm exec skillcheck lint                    # skills + eval scenarios only
-pnpm exec skillcheck summarize               # per-scenario and per-skill scorecard
-
-# one scenario, graded end to end; sweep runs them all
-pnpm exec skillcheck run evals/wat/basic --config provider.json \
-  --agent gateway/claude-opus-5-6#medium --judge gateway/claude-opus-5-6#medium
-
-# what a model does in a situation, with the rules and skills of a plugin folder
-pnpm exec skillcheck run behaviors/pr/watch --context ../plugin --config provider.json \
-  --agent gateway/claude-opus-5-6#medium --judge gateway/claude-opus-5-6#medium
+pnpm exec plugincheck          # skills, scenarios, rules, manifests and MCP parity
+pnpm exec rulecheck            # nonempty Markdown rules and links
+pnpm exec skillcheck lint      # skills and scenarios
+pnpm exec skillcheck summarize # scorecard for recorded results
 ```
 
-`run` and `sweep` need a [provider config](docs/usage.md#provider-config) and
-spend model credits.
+`skillcheck run` grades one scenario. `skillcheck sweep` runs eligible scenarios.
+Both spend model credits. [Set up OpenCode, promptfoo and a provider](docs/adoption.md#evals)
+and [isolate the run](docs/usage.md#isolated-runs) before starting.
 
 ## Layout contract
 
-Fixed, with no config file. Every command reads one root: `--root <dir>`, or
-the current directory. The linters also take it as a positional, but not with
-`--root`.
+The layout is fixed. There is no layout config file. See [usage](docs/usage.md)
+for root selection.
 
 ```text
 <root>/plugin.json                                   manifest checked by plugincheck
@@ -49,12 +38,8 @@ the current directory. The linters also take it as a positional, but not with
 <root>/mcp.json, .mcp.json, mcp_config.json          MCP server parity
 <root>/rules/<rule>.md                               plain Markdown + links
 <root>/skills/<skill>/SKILL.md                       linted
-<root>/evals/<skill>/<scenario>/task.md              the problem + input files
-<root>/evals/<skill>/<scenario>/criteria.json        the weighted checklist
-<root>/evals/<skill>/<scenario>/workdir/             optional starting repository
-<root>/evals/<skill>/<scenario>/setup.sh             optional history for it
-<root>/evals/<skill>/<scenario>/bin/                 optional fake tools
-<root>/behaviors/<topic>/<scenario>/                 the same files, no skill under test
+<root>/evals/<skill>/<scenario>/                     skill scenario
+<root>/behaviors/<topic>/<scenario>/                 behavior scenario, no skill under test
 <root>/.agent-plugin-stuff/                          results, scorecards
 ```
 
@@ -65,7 +50,7 @@ next to the CLI it documents.
 
 | Doc                                                                                                | When                                  |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| [Usage](docs/usage.md)                                                                             | Every subcommand, flag, and measure   |
+| [Usage](docs/usage.md)                                                                             | Commands, flags and measures          |
 | [Scenarios](docs/scenarios.md)                                                                     | Writing an eval scenario              |
 | [Adoption](docs/adoption.md)                                                                       | Wiring the lint into another repo     |
 | [Contributing](CONTRIBUTING.md)                                                                    | Local setup and the verify gate       |

@@ -1,32 +1,22 @@
 # Writing scenarios
 
-A scenario is a directory in a fixed location. One without both required files
-is not discovered:
+Use [the scenario directories](../README.md#layout-contract). `sweep` discovers
+only directories with both `task.md` (request) and `criteria.json` (grading).
+Optionally add `workdir/` (starting repository), `setup.sh` (history or open
+changes) and `bin/` (fake tools). [Behaviors](#behaviors) use the same files.
 
-```text
-<root>/evals/<skill>/<scenario>/task.md         required: the request
-<root>/evals/<skill>/<scenario>/criteria.json   required: how it is graded
-<root>/evals/<skill>/<scenario>/workdir/        optional: the starting repository
-<root>/evals/<skill>/<scenario>/setup.sh        optional: more history, open changes
-<root>/evals/<skill>/<scenario>/bin/            optional: fake tools
-```
-
-A scenario that tests no skill, only what the model does, lives in
-[`behaviors/`](#behaviors) with the same files.
-
-`<root>/cli/<tool>/evals/` holds the scenarios for `<root>/cli/<tool>/skills/`.
+`cli/<tool>/evals/` tests the skills in `cli/<tool>/skills/`.
 Keep scenarios out of the skill itself: when a skill loads, OpenCode lists files
 from its folder, so scenarios there would cost every user context and show the
-agent its grading criteria. `run` and `lint` refuse a skill with an `evals/`
-directory.
+agent its grading criteria. `lint` rejects a skill with `evals/`, and `run` refuses to install it.
 
-The path is the identity: skill and scenario name the run, the result file, and
-the scorecard entry, together with the agent and the variant.
+The skill or behavior topic, scenario, agent and variant identify the run,
+result file and scorecard entry. The CLI subdirectory does not distinguish runs.
 
 ## task.md
 
-The prompt handed to the agent, verbatim. Input files are embedded inline and
-written into the workdir before the run:
+Write the prompt here. The runner extracts inline files into the workdir
+and [named runs](usage.md#invocation) prepend a skill instruction:
 
 ```md
 Fix the failing check in the config below.
@@ -43,8 +33,8 @@ For more than a few files, use a starting repository.
 
 ## workdir/
 
-The starting repository, as an alternative to FILE blocks. The runner copies it
-in and commits it to a fresh Git repository as `Dev <dev@example.com>`, so the
+Use `workdir/` or FILE blocks, never both. The runner copies `workdir/`
+and commits it to a fresh Git repository as `Dev <dev@example.com>`, so the
 agent has a history and a clean status. The installed skills are excluded from
 Git.
 
@@ -98,7 +88,8 @@ esac
 
 Write the task the way a user would, without the skill's name, its steps, or
 the checklist: routing is part of what is measured.
-`skillcheck lint` rejects a task that names any skill in the root.
+`skillcheck lint` rejects skill tasks that name a skill in the root outside
+FILE blocks. [Behavior tasks](#behaviors) may name skills.
 
 The agent runs online with a shell and web access, and cannot ask questions. On
 a host run it can reach the operator's files, so a task must never ask for a
@@ -124,9 +115,11 @@ for the judge or a [command to run](#run). Weights are relative. `skillcheck
 lint` applies these checks and the rules for the optional fields below.
 
 Each item becomes one assertion weighted by `max_score`, in an assert-set with
-threshold 0.7. No single item is a veto unless it is [required](#required). A
-separate `skill-used` assertion must also pass, so good output without loading
-the skill still fails. A completed `skill` call counts as loading, and so does a
+threshold 0.7. No single item is a veto unless it is [required](#required).
+
+For skill scenarios, `skill-used` must also pass under the [chosen policy](#skill_use). By default,
+skipping the skill fails even good work. [Controls](usage.md#control) waive this.
+A completed `skill` call counts as loading, and so does a
 read or a shell command that printed the installed `SKILL.md`. A load inside a
 subagent does not count.
 
@@ -227,22 +220,21 @@ A trigger scenario measures whether a natural prompt loads this skill when
 adjacent skills compete for it. `"install"` names other skills under the same
 root to install beside it. A [hidden skill](#hidden-skills) named here is listed
 too, so naming every skill shows them all competing. `"all"` installs what your
-users have listed: every skill that is not hidden. Alternatives must be real
-directories, not symlinks.
+users have listed: every other visible sibling skill. Both forms need at least
+one alternative. Alternatives must be real directories, not symlinks.
 
 - Positive: `"required"` with the alternatives installed. It fails when the
   agent routes elsewhere or loads nothing.
 - Near miss: `"forbidden"` on a prompt that belongs to a neighbor or to no
   skill. The skill-used rate counts the misfires.
 
-Such a scenario means something only when the model chooses, so it runs only as
-`auto`. A `named` run or sweep skips it with a message and records nothing. That
-is the default for a [hidden skill](#hidden-skills): pass `--invocation auto` to
-run its near misses.
+Use `--invocation auto` to test routing, especially for [hidden skills](#hidden-skills).
+`named` reports a skip for `install` or `"skill_use": "forbidden"` and records
+nothing. A skipped `run` exits 2; `sweep` counts skips separately.
 
 Keep the checklist on the outcome the right lane should produce, so a near
 miss that loads nothing but does the work badly still fails. A control run of
-either installs nothing and requires nothing.
+either installs no skills and still grades the checklist.
 
 ## What the judge sees
 
@@ -280,8 +272,8 @@ the skill.
 ## The workdir
 
 Each trial runs in a fresh directory under the system temp dir, outside the
-root, so the agent cannot reach the skill's source, the scenarios, or the
-repository's agent guidance.
+root. This avoids inheriting repo guidance. Use [isolated runs](usage.md#isolated-runs)
+to keep the agent from reading the source and scenarios by absolute path.
 
 - The skill is installed in `.opencode/skills/`.
 - A symbolic link inside an installed skill is rejected.
