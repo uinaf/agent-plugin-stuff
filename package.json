@@ -22,7 +22,8 @@
     "docs",
     "README.md",
     "CONTRIBUTING.md",
-    "LICENSE"
+    "LICENSE",
+    "assets/banner.webp"
   ],
   "type": "module",
   "publishConfig": {
