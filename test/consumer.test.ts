@@ -45,6 +45,14 @@ test("packed CLI installs without eval peers, lints, and names missing peers", (
       fs.statSync(path.join(consumer, "node_modules", pkg.name, "assets", "banner.webp")).size > 0,
       "packed banner is missing",
     );
+
+    const readme = fs.readFileSync(
+      path.join(consumer, "node_modules", pkg.name, "README.md"),
+      "utf8",
+    );
+
+    assert.equal(readme, fs.readFileSync(path.join(root, "README.md"), "utf8"));
+    assert.match(readme, /^!\[[^\]]+\]\(assets\/banner\.webp\)$/mu);
     assert.equal(fs.existsSync(path.join(consumer, "node_modules", "promptfoo")), false);
 
     const linted = run(
