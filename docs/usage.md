@@ -20,8 +20,9 @@ Checks each `<root>/skills/<skill>/`:
   each at most once
 - `name` equals the directory name; `description` is non-empty
 - `disable-model-invocation`, when present, is the bare YAML boolean `true`
-- Relative inline links resolve on disk. Single-backtick spans and blocks
-  fenced with triple backticks at the start of a line are skipped
+- Relative inline links in the `SKILL.md` body resolve on disk. Other files
+  in the skill are not checked. Single-backtick spans and blocks fenced with
+  triple backticks at the start of a line are skipped
 - No skill holds `evals/`. Each `evals/<skill>/<scenario>/` must have a
   matching skill beside `evals/`
 - No eval `task.md` names a skill from the root outside its inline input files
@@ -43,12 +44,15 @@ skillcheck run <scenario-dir> --agent ... --judge ... --trials 3
 ```
 
 `run` installs the scenario in a [fresh workdir](scenarios.md#the-workdir)
-per trial, runs the agent in OpenCode and grades the result. Exit 0 means
-pass, 1 graded failure, 2 error or [skip](scenarios.md#trigger-scenarios).
-An errored test stays ungraded. Check the printed diagnostic.
+per trial, runs the agent in OpenCode and grades the result. Exit 0 means pass.
+Exit 1 means a graded failure, which prints `FAIL`, or invalid setup such as
+a bad flag, provider config, model or Git root. Exit 2 means an ungraded run,
+a missing dependency or a [skip](scenarios.md#trigger-scenarios).
+Check the printed diagnostic.
 
 Use a Git root with a commit. `run` and `sweep` check for these dependencies
-before grading and exit 2 with an install command if either is missing:
+before grading. If either is missing, both print an install command and
+`sweep` also exits 2:
 
 - promptfoo in the project. Use the peer range in [package.json](../package.json)
   and apply the [pnpm override](adoption.md#evals) before installing.
@@ -181,8 +185,9 @@ gains.
 `--control` installs no skills, omits the named instruction and never fails
 `skill-used`. It cannot take `--invocation`. `sweep --control` covers all skill
 scenarios. `summarize` shows `variant: "control"` results beside other variants.
-`NO LIFT` means every control trial passed and a named or auto result exists
-for the same scenario and agent. Near misses are excluded.
+`NO LIFT` means the scenario does not test the skill: every control trial
+passed, and a named or auto result exists for the same scenario and agent.
+Near misses are excluded.
 
 ### Behaviors
 
