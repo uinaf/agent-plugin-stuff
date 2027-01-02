@@ -1,4 +1,4 @@
-![agent-plugin-stuff — lint and eval harness for agent skills.](https://uinaf.dev/og/banner/agent-plugin-stuff.png)
+![agent-plugin-stuff — lint and eval harness for agent skills.](assets/banner.webp)
 
 # uinaf/agent-plugin-stuff
 
